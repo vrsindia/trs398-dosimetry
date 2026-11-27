@@ -1,31 +1,25 @@
 {% extends "base.html" %}
 {% block title %}Daily QA checklist — DOSE pro{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="/static/qa_mobile.css">
 <div class="page-header">
   <h1>Daily QA checklist</h1>
   <p class="muted">Machine-specific daily checks. Results are saved to history and can be exported as PDF.
     {% if can_edit and linac_id %}
     <a href="/library/edit-checklist?linac_id={{ linac_id }}">Edit checklist</a>
     {% endif %}
-    · <a href="/qa-history?kind=daily">QA history</a>
-    · <a href="/qa-reports">QA reports</a>
+    · <a href="/history?section=daily_qa">History</a>
+    · <a href="/export/history.csv?section=daily_qa{% if linac_id %}&linac_id={{ linac_id }}{% endif %}">CSV</a>
   </p>
 </div>
+{% include "partials_sync.html" ignore missing %}
 
-{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
-{% if saved %}
-<div class="alert alert-ok">
-  Session saved.
-  <a href="/qa-history/{{ saved.id }}/pdf">Download PDF</a>
-  · <a href="/qa-history?kind=daily">View history</a>
-</div>
-{% endif %}
-
+<div class="qa-mobile">
 <div class="card form-card">
   <form method="get" action="/daily-qa">
-    <label>Machine *
-      <select name="linac_id" onchange="this.form.submit()">
-        <option value="">— Select machine —</option>
+    <label>Machine
+      <select name="linac_id" required>
+        <option value="">— select —</option>
         {% for m in machines %}
         <option value="{{ m.id }}" {% if linac_id == m.id %}selected{% endif %}>
           {{ m.name }}{% if m.category %} ({{ m.category }}){% endif %}
@@ -48,6 +42,9 @@
   {% if machine.manufacturer %}
   <span class="muted">· {{ machine.manufacturer }} {{ machine.model }}</span>
   {% endif %}
+  {% if linac_id %}
+  <button type="button" class="btn btn-secondary btn-sm" id="copy-last-qa" style="margin-left:0.5rem">Copy last session</button>
+  {% endif %}
 </div>
 
 {% if overall %}
@@ -58,7 +55,7 @@
 </div>
 {% endif %}
 
-<form method="post" action="/daily-qa" class="card form-card">
+<form method="post" action="/daily-qa" class="card form-card" id="qa-form">
   <input type="hidden" name="linac_id" value="{{ linac_id }}">
   {% if items %}
   {% for it in items %}
@@ -79,7 +76,7 @@
       <label class="check-label"><input type="radio" name="ans_{{ it.id }}" value="no"> No</label>
     </div>
     {% else %}
-    <input type="number" step="any" name="ans_{{ it.id }}" placeholder="Enter measured value" style="max-width:240px">
+    <input type="number" step="any" name="ans_{{ it.id }}" id="ans_{{ it.id }}" placeholder="Enter measured value" style="max-width:240px">
     {% endif %}
   </div>
   {% endfor %}
@@ -87,38 +84,41 @@
     <button type="submit" class="btn btn-primary">Evaluate &amp; save</button>
   </div>
   {% else %}
-  <p class="muted">No checklist items for this machine.
-    {% if can_edit %}<a href="/library/edit-checklist?linac_id={{ linac_id }}">Add items</a>{% endif %}
-  </p>
+  <p class="muted">No checklist items for this machine. Use Edit checklist in Libraries.</p>
   {% endif %}
 </form>
-
-{% if results %}
-<div class="card result-card">
-  <h2>Results — {{ machine.name }}</h2>
-  <table class="data-table">
-    <thead><tr><th>#</th><th>Item</th><th>Value</th><th>Status</th></tr></thead>
-    <tbody>
-      {% for r in results %}
-      <tr>
-        <td>{{ loop.index }}</td>
-        <td>{{ r.label }}</td>
-        <td>{{ r.display }}</td>
-        <td>
-          {% if r.status == 'green' %}<span style="color:var(--success);font-weight:700">PASS</span>
-          {% elif r.status == 'yellow' %}<span style="color:#fbbf24;font-weight:700">BORDERLINE</span>
-          {% else %}<span style="color:var(--danger);font-weight:700">FAIL</span>{% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% if saved %}
-  <div class="form-actions">
-    <a class="btn btn-primary" href="/qa-history/{{ saved.id }}/pdf">Download session PDF</a>
-  </div>
-  {% endif %}
-</div>
 {% endif %}
+</div>
+
+{% if linac_id %}
+<script>
+(function(){
+  var btn = document.getElementById('copy-last-qa');
+  if (!btn) return;
+  btn.addEventListener('click', function(){
+    fetch('/api/qa/last-session?kind=daily&linac_id={{ linac_id }}')
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        if (!data.found || !data.session) { alert('No previous session found'); return; }
+        var results = data.session.results || [];
+        results.forEach(function(item){
+          var pid = item.item_id || item.id || '';
+          var val = item.value != null ? item.value : item.answer;
+          if (!pid) return;
+          var el = document.querySelector('[name="ans_' + pid + '"]');
+          if (!el) return;
+          if (el.type === 'radio') {
+            var radios = document.querySelectorAll('[name="ans_' + pid + '"]');
+            radios.forEach(function(r){ if (r.value == val || r.value == String(val).toLowerCase()) r.checked = true; });
+          } else {
+            el.value = val;
+          }
+        });
+        alert('Copied values from last session (' + (data.session.performed_at || '') + '). Review before save.');
+      })
+      .catch(function(e){ alert('Copy failed: ' + e); });
+  });
+})();
+</script>
 {% endif %}
 {% endblock %}

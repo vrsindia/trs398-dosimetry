@@ -1,31 +1,25 @@
 {% extends "base.html" %}
-{% block title %}Mechanical QA — DOSE pro{% endblock %}
+{% block title %}Mechanical QA checklist — DOSE pro{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="/static/qa_mobile.css">
 <div class="page-header">
-  <h1>Mechanical QA</h1>
-  <p class="muted">Machine-specific mechanical checks. Results are saved to history and can be exported as PDF.
+  <h1>Mechanical QA checklist</h1>
+  <p class="muted">Machine-specific mechanical / geometry checks.
     {% if can_edit and linac_id %}
-    <a href="/library/edit-mechanical-qa?linac_id={{ linac_id }}">Edit checklist</a>
+    <a href="/library/edit-mechanical-qa?linac_id={{ linac_id }}">Edit mechanical QA</a>
     {% endif %}
-    · <a href="/qa-history?kind=mechanical">QA history</a>
-    · <a href="/qa-reports">QA reports</a>
+    · <a href="/history?section=mechanical_qa">History</a>
+    · <a href="/export/history.csv?section=mechanical_qa{% if linac_id %}&linac_id={{ linac_id }}{% endif %}">CSV</a>
   </p>
 </div>
+{% include "partials_sync.html" ignore missing %}
 
-{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
-{% if saved %}
-<div class="alert alert-ok">
-  Session saved.
-  <a href="/qa-history/{{ saved.id }}/pdf">Download PDF</a>
-  · <a href="/qa-history?kind=mechanical">View history</a>
-</div>
-{% endif %}
-
+<div class="qa-mobile">
 <div class="card form-card">
   <form method="get" action="/mechanical-qa">
-    <label>Machine *
-      <select name="linac_id" onchange="this.form.submit()">
-        <option value="">— Select machine —</option>
+    <label>Machine
+      <select name="linac_id" required>
+        <option value="">— select —</option>
         {% for m in machines %}
         <option value="{{ m.id }}" {% if linac_id == m.id %}selected{% endif %}>
           {{ m.name }}{% if m.category %} ({{ m.category }}){% endif %}
@@ -37,28 +31,24 @@
       <button type="submit" class="btn btn-secondary">Load checklist</button>
     </div>
   </form>
-  {% if not machines %}
-  <p class="muted" style="margin-top:0.75rem">No machines registered. Add a machine under <a href="/linacs">Libraries → Machines</a> first.</p>
-  {% endif %}
 </div>
 
 {% if machine %}
 <div class="card" style="margin-bottom:1rem">
   <strong>Machine:</strong> {{ machine.name }}
-  {% if machine.manufacturer %}
-  <span class="muted">· {{ machine.manufacturer }} {{ machine.model }}</span>
+  {% if linac_id %}
+  <button type="button" class="btn btn-secondary btn-sm" id="copy-last-qa" style="margin-left:0.5rem">Copy last session</button>
   {% endif %}
 </div>
 
 {% if overall %}
-<div class="alert {% if overall == 'green' %}alert-ok{% else %}alert-error{% endif %}"
+<div class="alert {% if overall == 'green' %}alert-ok{% elif overall == 'yellow' %}alert-error{% else %}alert-error{% endif %}"
      {% if overall == 'yellow' %}style="background:rgba(251,191,36,0.15);border-color:#fbbf24;color:#fbbf24"{% endif %}>
-  Overall:
-  <strong>{% if overall == 'green' %}PASS{% elif overall == 'yellow' %}BORDERLINE{% else %}FAIL{% endif %}</strong>
+  Overall: <strong>{% if overall == 'green' %}PASS{% elif overall == 'yellow' %}BORDERLINE{% else %}FAIL{% endif %}</strong>
 </div>
 {% endif %}
 
-<form method="post" action="/mechanical-qa" class="card form-card">
+<form method="post" action="/mechanical-qa" class="card form-card" id="qa-form">
   <input type="hidden" name="linac_id" value="{{ linac_id }}">
   {% if items %}
   {% for it in items %}
@@ -66,11 +56,7 @@
     <div style="font-weight:600;margin-bottom:0.35rem">
       {{ loop.index }}. {{ it.label }}
       {% if it.item_type == 'numerical' %}
-      <span class="muted small">
-        (nominal {{ it.nominal }}{{ it.unit or '' }} ·
-        OK ≤ {{ it.tol_ok }}{% if it.mode == 'percent' %}%{% else %}{{ it.unit or '' }}{% endif %} ·
-        warn ≤ {{ it.tol_warn }}{% if it.mode == 'percent' %}%{% else %}{{ it.unit or '' }}{% endif %})
-      </span>
+      <span class="muted small">(nominal {{ it.nominal }}{{ it.unit or '' }})</span>
       {% endif %}
     </div>
     {% if it.item_type == 'yes_no' %}
@@ -79,7 +65,7 @@
       <label class="check-label"><input type="radio" name="ans_{{ it.id }}" value="no"> No</label>
     </div>
     {% else %}
-    <input type="number" step="any" name="ans_{{ it.id }}" placeholder="Enter measured value" style="max-width:240px">
+    <input type="number" step="any" name="ans_{{ it.id }}" placeholder="Measured value" style="max-width:240px">
     {% endif %}
   </div>
   {% endfor %}
@@ -87,38 +73,38 @@
     <button type="submit" class="btn btn-primary">Evaluate &amp; save</button>
   </div>
   {% else %}
-  <p class="muted">No checklist items for this machine.
-    {% if can_edit %}<a href="/library/edit-mechanical-qa?linac_id={{ linac_id }}">Add items</a>{% endif %}
-  </p>
+  <p class="muted">No mechanical QA items. Edit list under Libraries.</p>
   {% endif %}
 </form>
-
-{% if results %}
-<div class="card result-card">
-  <h2>Results — {{ machine.name }}</h2>
-  <table class="data-table">
-    <thead><tr><th>#</th><th>Item</th><th>Value</th><th>Status</th></tr></thead>
-    <tbody>
-      {% for r in results %}
-      <tr>
-        <td>{{ loop.index }}</td>
-        <td>{{ r.label }}</td>
-        <td>{{ r.display }}</td>
-        <td>
-          {% if r.status == 'green' %}<span style="color:var(--success);font-weight:700">PASS</span>
-          {% elif r.status == 'yellow' %}<span style="color:#fbbf24;font-weight:700">BORDERLINE</span>
-          {% else %}<span style="color:var(--danger);font-weight:700">FAIL</span>{% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% if saved %}
-  <div class="form-actions">
-    <a class="btn btn-primary" href="/qa-history/{{ saved.id }}/pdf">Download session PDF</a>
-  </div>
-  {% endif %}
-</div>
 {% endif %}
+</div>
+
+{% if linac_id %}
+<script>
+(function(){
+  var btn = document.getElementById('copy-last-qa');
+  if (!btn) return;
+  btn.addEventListener('click', function(){
+    fetch('/api/qa/last-session?kind=mechanical&linac_id={{ linac_id }}')
+      .then(function(r){ return r.json(); })
+      .then(function(data){
+        if (!data.found || !data.session) { alert('No previous session found'); return; }
+        (data.session.results || []).forEach(function(item){
+          var pid = item.item_id || item.id || '';
+          var val = item.value != null ? item.value : item.answer;
+          if (!pid) return;
+          var el = document.querySelector('[name="ans_' + pid + '"]');
+          if (!el) return;
+          if (el.type === 'radio') {
+            document.querySelectorAll('[name="ans_' + pid + '"]').forEach(function(r){
+              if (r.value == val || r.value == String(val).toLowerCase()) r.checked = true;
+            });
+          } else el.value = val;
+        });
+        alert('Copied last session. Review before save.');
+      });
+  });
+})();
+</script>
 {% endif %}
 {% endblock %}
