@@ -1,0 +1,14 @@
+{% if sync_db_configured is defined %}
+<div class="sync-banner muted small" style="margin-bottom:0.75rem;padding:0.45rem 0.75rem;border:1px solid var(--border);border-radius:8px;background:var(--surface-2)">
+  {% if sync_db_active %}
+  <span style="color:var(--success,#48bb78)">● Supabase connected</span>
+  {% elif sync_db_configured %}
+  <span style="color:var(--warning,#ed8936)">● Supabase configured but not active</span>
+  {% else %}
+  <span style="color:var(--danger,#f56565)">● Supabase not configured — data may not persist</span>
+  {% endif %}
+  {% if sync_last %} · Last sync ({{ sync_library }}): {{ sync_last }}{% endif %}
+  {% if sync_error %} · {{ sync_error }}{% endif %}
+  · <a href="/system-health">System health</a>
+</div>
+{% endif %}

@@ -82,6 +82,20 @@ def _install_extras(app, templates=None):
         install_machines(app, templates)
     except Exception as e:
         print("force_utils: boot_machines:", e)
+    # New feature pack: dashboard, trends, health, audit, CSV, QA helpers
+    try:
+        from app.main import templates as tpl
+        templates = templates or tpl
+        from app.feature_routes import register_feature_routes
+        register_feature_routes(app, templates)
+        print("force_utils: feature_routes OK")
+    except Exception as e:
+        print("force_utils: feature_routes:", e)
+    try:
+        from app.qa_ux_patch import install as install_qa_ux
+        install_qa_ux(app, templates)
+    except Exception as e:
+        print("force_utils: qa_ux_patch:", e)
 
 
 register_force_utils = _load()

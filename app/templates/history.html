@@ -14,6 +14,26 @@
   <a class="btn btn-sm {% if section == 'mechanical_qa' %}btn-primary{% else %}btn-secondary{% endif %}" href="/history?section=mechanical_qa">Mechanical QA</a>
 </div>
 
+<div class="card form-card" style="margin-bottom:1rem">
+  <form method="get" action="/history" class="grid-2">
+    <input type="hidden" name="section" value="{{ section or 'linac' }}">
+    <label>Machine filter
+      <select name="linac_id">
+        <option value="">All machines</option>
+        {% for m in machines or [] %}
+        <option value="{{ m.id }}" {% if linac_id == m.id %}selected{% endif %}>{{ m.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Energy filter <input name="energy" value="{{ energy or '' }}" placeholder="e.g. 6 MV"></label>
+    <div class="form-actions" style="grid-column:1/-1">
+      <button type="submit" class="btn btn-primary">Filter</button>
+      <a class="btn btn-secondary" href="/export/history.csv?section={{ section or 'linac' }}{% if linac_id %}&linac_id={{ linac_id }}{% endif %}">Export CSV</a>
+      <a class="btn btn-secondary" href="/trends{% if linac_id %}?linac_id={{ linac_id }}{% endif %}">Trends</a>
+    </div>
+  </form>
+</div>
+
 {% if section in ['linac', 'brachy'] %}
 <div class="card result-card">
   <h2 style="margin-top:0">{% if section == 'linac' %}LINAC Output Measurement{% else %}Brachytherapy output{% endif %}</h2>
@@ -26,10 +46,10 @@
       <tbody>
       {% for r in records %}
         <tr>
-          <td>{{ r.date or r.created_at or '—' }}</td>
+          <td>{{ r.date or r.date_time or r.created_at or '—' }}</td>
           <td>{{ r.linac_name or r.machine or r.linac_id or '—' }}</td>
           <td>{{ r.energy or '—' }}</td>
-          <td>{{ r.output or r.result or r.sk or '—' }}</td>
+          <td>{{ r.output or r.measured_output_cgy_mu or r.result or r.sk or '—' }}</td>
           <td></td>
         </tr>
       {% endfor %}
@@ -44,13 +64,10 @@
 {% if section == 'brachy' %}
 <div class="card result-card" style="margin-top:1rem">
   <h2 style="margin-top:0">Brachy source QA sessions</h2>
-  <p class="muted small">Transit, timer, decay, TG-43 vs TPS, contamination, survey — saved when you calculate.</p>
   {% if qa_rows %}
   <div style="overflow-x:auto">
-    <table class="data-table" style="width:100%;border-collapse:collapse">
-      <thead><tr>
-        <th>When</th><th>By</th><th>Overall</th><th>Notes</th><th>PDF</th>
-      </tr></thead>
+    <table class="data-table">
+      <thead><tr><th>When</th><th>By</th><th>Overall</th><th>Notes</th><th>PDF</th></tr></thead>
       <tbody>
       {% for r in qa_rows %}
         <tr>
@@ -58,42 +75,41 @@
           <td>{{ r.performed_by or '—' }}</td>
           <td>{{ r.overall or '—' }}</td>
           <td class="muted small">{{ (r.notes or '')[:80] }}</td>
-          <td><a class="btn btn-sm btn-primary" href="/brachy-source-qa/pdf/{{ r.id }}">PDF</a></td>
+          <td>{% if r.id %}<a class="btn btn-sm btn-secondary" href="/brachy-source-qa/pdf/{{ r.id }}">PDF</a>{% endif %}</td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
   {% else %}
-  <p class="muted">No brachy source QA sessions yet. Run a test under <a href="/brachy-source-qa">Brachy source QA</a>.</p>
+  <p class="muted">No brachy source QA sessions saved yet.</p>
   {% endif %}
 </div>
 {% endif %}
+{% endif %}
 
-{% elif section in ['daily_qa', 'mechanical_qa'] %}
+{% if section in ['daily_qa', 'mechanical_qa'] %}
 <div class="card result-card">
   <h2 style="margin-top:0">{% if section == 'daily_qa' %}Daily QA checklist{% else %}Mechanical QA{% endif %}</h2>
   {% if qa_rows %}
   <div style="overflow-x:auto">
-    <table class="data-table" style="width:100%;border-collapse:collapse">
-      <thead><tr>
-        <th>When</th><th>Machine</th><th>By</th><th>Overall</th><th></th>
-      </tr></thead>
+    <table class="data-table">
+      <thead><tr><th>When</th><th>Machine</th><th>Overall</th><th>By</th><th></th></tr></thead>
       <tbody>
       {% for r in qa_rows %}
         <tr>
           <td>{{ r.performed_at or '—' }}</td>
           <td>{{ r.linac_name or r.linac_id or '—' }}</td>
-          <td>{{ r.performed_by or '—' }}</td>
           <td>{{ r.overall or '—' }}</td>
-          <td><a class="btn btn-sm btn-secondary" href="/qa-reports/session/{{ r.id }}.pdf">PDF</a></td>
+          <td>{{ r.performed_by or '—' }}</td>
+          <td></td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
   {% else %}
-  <p class="muted">No sessions yet.</p>
+  <p class="muted">No QA sessions in this section yet.</p>
   {% endif %}
 </div>
 {% endif %}

@@ -1,0 +1,40 @@
+/* Mobile-friendly QA entry (tablet in bunker) */
+@media (max-width: 900px) {
+  .qa-mobile .form-card label,
+  .qa-mobile .form-card input,
+  .qa-mobile .form-card select,
+  .qa-mobile .form-card textarea,
+  .qa-mobile .form-card button {
+    font-size: 1.05rem;
+  }
+  .qa-mobile input[type="number"],
+  .qa-mobile input[type="text"],
+  .qa-mobile select {
+    min-height: 2.75rem;
+    max-width: 100% !important;
+  }
+  .qa-mobile .check-label {
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 0.35rem;
+  }
+  .qa-mobile .form-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--surface);
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--border);
+    z-index: 20;
+  }
+  .qa-mobile .form-actions .btn,
+  .qa-mobile .btn-primary {
+    min-height: 3rem;
+    font-size: 1.1rem;
+    width: 100%;
+  }
+  .qa-mobile .page-header h1 {
+    font-size: 1.35rem;
+  }
+}
