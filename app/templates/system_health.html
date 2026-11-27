@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}System health — DOSE pro{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>System health</h1>
+  <p class="muted">Supabase connectivity, table counts, machine sync diagnostics.</p>
+</div>
+
+<div class="card result-card">
+  <h2 style="margin-top:0">Database</h2>
+  {% if health.db %}
+  <ul>
+    <li>Configured: <strong>{{ health.db.supabase_configured }}</strong></li>
+    <li>Using database: <strong>{{ health.db.using_database }}</strong></li>
+    <li>Mode: <strong>{{ health.db.mode }}</strong></li>
+  </ul>
+  {% else %}
+  <p class="muted">{{ health.db_error or 'No DB status' }}</p>
+  {% endif %}
+</div>
+
+<div class="card result-card" style="margin-top:1rem">
+  <h2 style="margin-top:0">Tables</h2>
+  {% if health.tables %}
+  <table class="data-table">
+    <thead><tr><th>Table</th><th>OK</th><th>Count / error</th></tr></thead>
+    <tbody>
+    {% for name, info in health.tables.items() %}
+      <tr>
+        <td><code>{{ name }}</code></td>
+        <td>{% if info.ok %}✓{% else %}✗{% endif %}</td>
+        <td>{% if info.ok %}{{ info.count }}{% else %}{{ info.error }}{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No table probe results (DB may be off).</p>
+  {% endif %}
+</div>
+
+<div class="card result-card" style="margin-top:1rem">
+  <h2 style="margin-top:0">Machines (Supabase)</h2>
+  <pre style="white-space:pre-wrap;font-size:0.85rem">{{ health.machines }}</pre>
+  <p class="muted small">Also: <a href="/machines-db-status">/machines-db-status</a></p>
+</div>
+
+{% if health.memory %}
+<div class="card result-card" style="margin-top:1rem">
+  <h2 style="margin-top:0">In-memory counts</h2>
+  <ul>
+    <li>Linacs: {{ health.memory.linacs }}</li>
+    <li>Detectors: {{ health.memory.detectors }}</li>
+    <li>Tolerances: {{ health.memory.tolerances }}</li>
+  </ul>
+</div>
+{% endif %}
+
+<p class="muted small" style="margin-top:1rem">If tables are missing, run <code>app/supabase_schema.sql</code>, <code>app/supabase_machines.sql</code>, and <code>app/supabase_features.sql</code> in the Supabase SQL editor. Prefer service_role key on Render.</p>
+{% endblock %}

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Audit log — DOSE pro{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Audit log</h1>
+  <p class="muted">Who changed machines, tolerances, users, QA templates, and when.</p>
+</div>
+<form method="get" action="/audit-log" class="card form-card" style="margin-bottom:1rem">
+  <label>Entity filter
+    <select name="entity">
+      <option value="">All</option>
+      {% for e in ['machine','beam','tolerance','user','detector','qa_template','department','sync'] %}
+      <option value="{{ e }}" {% if entity==e %}selected{% endif %}>{{ e }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <div class="form-actions"><button type="submit" class="btn btn-primary">Filter</button></div>
+</form>
+<div class="card result-card">
+  {% if rows %}
+  <div style="overflow-x:auto">
+  <table class="data-table">
+    <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th><th>ID</th><th>Detail</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td class="small">{{ r.ts }}</td>
+        <td>{{ r.actor }}</td>
+        <td>{{ r.action }}</td>
+        <td>{{ r.entity }}</td>
+        <td class="small"><code>{{ r.entity_id }}</code></td>
+        <td class="muted small">{{ r.detail }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">No audit entries yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Output trends — DOSE pro{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Output trends</h1>
+  <p class="muted">Baseline trend per machine / energy with action-level band (±{{ action_percent }}%).</p>
+</div>
+
+<div class="card form-card">
+  <form method="get" action="/trends" class="grid-2">
+    <label>Machine
+      <select name="linac_id">
+        <option value="">All</option>
+        {% for m in machines %}
+        <option value="{{ m.id }}" {% if linac_id==m.id %}selected{% endif %}>{{ m.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Energy filter <input name="energy" value="{{ energy }}" placeholder="e.g. 6 MV"></label>
+    <div class="form-actions"><button type="submit" class="btn btn-primary">Update</button></div>
+  </form>
+</div>
+
+<div class="card result-card" style="margin-top:1rem">
+  {% if points %}
+  <p class="muted">n = {{ points|length }}{% if mean is not none %} · mean = {{ '%.4f'|format(mean) }}{% endif %}</p>
+  <canvas id="trendChart" width="720" height="320" style="max-width:100%;background:var(--surface-2);border-radius:8px"></canvas>
+  <script>
+  (function(){
+    var pts = {{ points|tojson }};
+    var mean = {{ mean if mean is not none else 'null' }};
+    var action = {{ action_percent|default(2) }} / 100.0;
+    var canvas = document.getElementById('trendChart');
+    if (!canvas || !pts.length) return;
+    var ctx = canvas.getContext('2d');
+    var W = canvas.width, H = canvas.height, pad = 48;
+    var vals = pts.map(function(p){ return p.value; });
+    var minY = Math.min.apply(null, vals), maxY = Math.max.apply(null, vals);
+    if (mean != null) {
+      minY = Math.min(minY, mean * (1 - action * 1.2));
+      maxY = Math.max(maxY, mean * (1 + action * 1.2));
+    }
+    if (maxY === minY) { maxY = minY + 1; }
+    function x(i){ return pad + i / Math.max(pts.length - 1, 1) * (W - 2 * pad); }
+    function y(v){ return H - pad - (v - minY) / (maxY - minY) * (H - 2 * pad); }
+    ctx.strokeStyle = '#718096'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(pad, pad); ctx.lineTo(pad, H - pad); ctx.lineTo(W - pad, H - pad); ctx.stroke();
+    if (mean != null) {
+      ctx.strokeStyle = '#48bb78'; ctx.setLineDash([6,4]);
+      ctx.beginPath(); ctx.moveTo(pad, y(mean)); ctx.lineTo(W - pad, y(mean)); ctx.stroke();
+      ctx.strokeStyle = '#ed8936';
+      ctx.beginPath(); ctx.moveTo(pad, y(mean * (1 + action))); ctx.lineTo(W - pad, y(mean * (1 + action))); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(pad, y(mean * (1 - action))); ctx.lineTo(W - pad, y(mean * (1 - action))); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.strokeStyle = '#63b3ed'; ctx.lineWidth = 2; ctx.beginPath();
+    for (var i = 0; i < pts.length; i++) {
+      var X = x(i), Y = y(pts[i].value);
+      if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#f6ad55';
+    for (var j = 0; j < pts.length; j++) {
+      ctx.beginPath(); ctx.arc(x(j), y(pts[j].value), 4, 0, Math.PI * 2); ctx.fill();
+    }
+  })();
+  </script>
+  <div style="overflow-x:auto;margin-top:1rem">
+  <table class="data-table">
+    <thead><tr><th>Date</th><th>Energy</th><th>Output</th></tr></thead>
+    <tbody>
+    {% for p in points %}
+      <tr><td>{{ p.date }}</td><td>{{ p.energy or '—' }}</td><td>{{ p.value }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">No output points for this filter. Perform and save measurements first.</p>
+  {% endif %}
+</div>
+{% endblock %}

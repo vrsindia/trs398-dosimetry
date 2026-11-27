@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Work today — DOSE pro{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Work today</h1>
+  <p class="muted">{{ today }} · Due QA, calibrations, last outputs, pending approvals</p>
+</div>
+
+<div class="card-grid home-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:1rem">
+  <div class="card result-card">
+    <h2 style="margin-top:0">Machines</h2>
+    <p class="muted">{{ machines|length }} registered</p>
+    <a class="btn btn-secondary btn-sm" href="/linacs">Machine library</a>
+    <a class="btn btn-primary btn-sm" href="/linac">Output measurement</a>
+  </div>
+  <div class="card result-card">
+    <h2 style="margin-top:0">QA today</h2>
+    {% if qa_today %}
+    <ul class="muted" style="padding-left:1.1rem">
+      {% for s in qa_today[:8] %}
+      <li>{{ s.kind }} · {{ s.linac_name or s.linac_id }} · {{ s.overall or '—' }}</li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">No QA sessions for today yet.</p>
+    {% endif %}
+    <a class="btn btn-secondary btn-sm" href="/daily-qa">Daily QA</a>
+    <a class="btn btn-secondary btn-sm" href="/mechanical-qa">Mechanical QA</a>
+  </div>
+  <div class="card result-card">
+    <h2 style="margin-top:0">Overdue calibrations</h2>
+    {% if overdue_cal %}
+    <ul style="padding-left:1.1rem;color:var(--danger,#f56565)">
+      {% for d in overdue_cal %}
+      <li>{{ d.name }} · due {{ d.due }}{% if d.serial %} · {{ d.serial }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">No overdue detector calibrations.</p>
+    {% endif %}
+    <a class="btn btn-secondary btn-sm" href="/detectors">Detectors</a>
+  </div>
+  <div class="card result-card">
+    <h2 style="margin-top:0">Pending approvals</h2>
+    {% if pending %}
+    <p>{{ pending|length }} pending</p>
+    {% else %}
+    <p class="muted">None</p>
+    {% endif %}
+    <a class="btn btn-secondary btn-sm" href="/approvals">Approvals</a>
+  </div>
+</div>
+
+<div class="card result-card" style="margin-top:1.25rem">
+  <h2 style="margin-top:0">Recent outputs</h2>
+  {% if last_outputs %}
+  <div style="overflow-x:auto">
+  <table class="data-table">
+    <thead><tr><th>Date</th><th>Machine</th><th>Energy</th><th>Output</th></tr></thead>
+    <tbody>
+    {% for o in last_outputs %}
+      <tr><td>{{ o.date or '—' }}</td><td>{{ o.machine or '—' }}</td><td>{{ o.energy or '—' }}</td><td>{{ o.output if o.output is not none else '—' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">No output records yet.</p>
+  {% endif %}
+  <div class="form-actions" style="margin-top:0.75rem">
+    <a class="btn btn-secondary btn-sm" href="/trends">Trend charts</a>
+    <a class="btn btn-secondary btn-sm" href="/history?section=linac">History</a>
+    <a class="btn btn-secondary btn-sm" href="/system-health">System health</a>
+  </div>
+</div>
+{% endblock %}
