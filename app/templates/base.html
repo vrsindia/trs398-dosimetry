@@ -12,6 +12,7 @@
     <a class="nav-brand brand-title" href="/">DOSE pro</a>
     <div class="nav-links">
       <a href="/" class="nav-btn">Home</a>
+      <a href="/dashboard" class="nav-btn nav-btn-ghost">Work today</a>
       <button type="button" class="nav-btn nav-btn-ghost" id="nav-back" title="Go back">Back</button>
       <button type="button" class="nav-btn nav-btn-ghost" id="theme-toggle" title="Toggle theme">Light theme</button>
       {% if current_user %}
@@ -29,7 +30,7 @@
     <div class="footer-inner">
       <div class="footer-brand">
         <strong class="brand-title footer-title">DOSE pro</strong>
-        <span class="muted small">Clinical dosimetry solution · v1.5</span>
+        <span class="muted small">Clinical dosimetry solution · v1.7</span>
       </div>
       <div class="footer-dev muted small">
         {% if current_user %}
@@ -41,6 +42,8 @@
       <div class="footer-meta muted small" style="width:100%;text-align:center;margin-top:0.5rem">
         <strong>DOSE pro</strong> developed under project <strong>"GARUDA"</strong>
         by <strong>VRS DOSIMETRY SOLUTIONS</strong>
+        · <a href="/system-health">System health</a>
+        · <a href="/trends">Trends</a>
       </div>
     </div>
   </footer>

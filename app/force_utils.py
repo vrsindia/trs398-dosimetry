@@ -51,6 +51,11 @@ def _install_extras(app, templates=None):
     except Exception as e:
         print("force_utils: repo_machine_patch:", e)
     try:
+        from app.audit_hooks import install as install_audit
+        install_audit()
+    except Exception as e:
+        print("force_utils: audit_hooks:", e)
+    try:
         from app.user_sync_routes import register_user_sync_routes
         register_user_sync_routes(app)
         print("force_utils: user_sync_routes OK")
@@ -82,7 +87,6 @@ def _install_extras(app, templates=None):
         install_machines(app, templates)
     except Exception as e:
         print("force_utils: boot_machines:", e)
-    # New feature pack: dashboard, trends, health, audit, CSV, QA helpers
     try:
         from app.main import templates as tpl
         templates = templates or tpl
