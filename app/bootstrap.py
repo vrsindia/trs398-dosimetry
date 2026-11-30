@@ -1,10 +1,7 @@
 """Render entrypoint: uvicorn app.bootstrap:app --host 0.0.0.0 --port $PORT"""
 import traceback
-from datetime import datetime
-from io import BytesIO
-
 from fastapi import Request, Form
-from fastapi.responses import Response, RedirectResponse, JSONResponse, HTMLResponse
+from fastapi.responses import Response, JSONResponse
 
 from app.main import app, templates
 
@@ -77,14 +74,21 @@ try:
 except Exception as e:
     print("fix_oar:", e)
 
-# Corrections LAST in import chain (before startup event still re-runs)
+# Full session measurement routes (strip + replace legacy core)
+try:
+    from app.session_routes import install as install_session_routes
+    install_session_routes(app, templates)
+    print("session_routes OK")
+except Exception as e:
+    print("session_routes:", e)
+    traceback.print_exc()
+
 try:
     from app.corrections_fix import install as install_corrections_fix
     install_corrections_fix(app, templates)
     print("corrections_fix OK")
 except Exception as e:
     print("corrections_fix:", e)
-    traceback.print_exc()
 
 
 async def _do_generate_pdf(
@@ -146,18 +150,7 @@ async def api_generate_pdf(
 
 @app.get("/generate-pdf-ping")
 async def generate_pdf_ping():
-    return JSONResponse({
-        "ok": True,
-        "paths": [
-            "/generate-dosimetry-pdf",
-            "/reports/generate",
-            "/api/generate-pdf",
-        ],
-        "stores_in_supabase": False,
-        "inline": True,
-    })
-
-print("INLINE PDF generate routes registered")
+    return JSONResponse({"ok": True, "inline": True})
 
 
 @app.on_event("startup")
@@ -178,23 +171,17 @@ def _startup_rebind():
         print("unified_hubs startup OK")
     except Exception as e:
         print("unified_hubs startup:", e)
-    # Corrections MUST win over any older core route
+    # Session routes MUST be last
+    try:
+        from app.session_routes import install as install_session_routes
+        install_session_routes(app, templates)
+        print("session_routes startup OK")
+    except Exception as e:
+        print("session_routes startup:", e)
+        traceback.print_exc()
     try:
         from app.corrections_fix import install as install_corrections_fix
         install_corrections_fix(app, templates)
         print("corrections_fix startup OK")
     except Exception as e:
         print("corrections_fix startup:", e)
-        traceback.print_exc()
-    try:
-        paths = {
-            "/generate-dosimetry-pdf",
-            "/reports/generate",
-            "/api/generate-pdf",
-            "/generate-pdf-ping",
-            "/corrections-fix-ping",
-        }
-        existing = {getattr(r, "path", None) for r in app.router.routes}
-        print("generate paths present:", paths & existing)
-    except Exception as e:
-        print("startup generate check:", e)
