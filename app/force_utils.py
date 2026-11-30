@@ -100,12 +100,19 @@ def _install_extras(app, templates=None):
         install_qa_ux(app, templates)
     except Exception as e:
         print("force_utils: qa_ux_patch:", e)
-    # Department LAST — override any memory-only /department from core main
     try:
         from app.boot_department import install as install_dept
         install_dept(app, templates)
     except Exception as e:
         print("force_utils: boot_department:", e)
+    # Session corrections — last among force_utils extras
+    try:
+        from app.main import templates as tpl
+        templates = templates or tpl
+        from app.corrections_fix import install as install_corr
+        install_corr(app, templates)
+    except Exception as e:
+        print("force_utils: corrections_fix:", e)
 
 
 register_force_utils = _load()
