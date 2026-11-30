@@ -1,67 +1,68 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Correction Factors</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Correction factors – DOSE pro</title>
     <link rel="stylesheet" href="/static/style.css">
-    <script src="/static/theme.js"></script>
 </head>
 <body>
-    <header>
-        <div class="header-nav">
-            <a class="nav-btn" href="javascript:history.back()">← Back</a>
-            <a class="nav-btn" href="/">Home</a>
-            <img src="/static/garuda.svg" alt="Garuda" width="28" height="28">
-            <strong>{{ linac.name }} · {{ modality|capitalize }}</strong>
+<header class="topbar">
+    <div class="topbar-inner">
+        <strong>Session corrections</strong>
+        <nav>
+            <a href="/">Home</a>
+            <a href="/logout">Logout</a>
+        </nav>
+    </div>
+</header>
+<main class="container" style="max-width:640px;margin:1.5rem auto;padding:0 1rem">
+    <div class="card form-card">
+        <h1 style="margin-top:0">Correction factors</h1>
+        <p class="muted">
+            k<sub>TP</sub>, k<sub>pol</sub>, k<sub>sat</sub>
+            {% if is_mr %} and magnetic field factor k<sub>magnetic</sub>{% endif %}
+            for this measurement session.
+        </p>
+
+        {% if is_mr %}
+        <div class="note" style="margin-bottom:1rem;padding:0.75rem;border:1px solid var(--border);border-radius:8px">
+            <strong>MR Linac formula</strong><br>
+            Output = MR × N<sub>D,w,Q0</sub> × k<sub>TP</sub> × k<sub>Q,Q0</sub> × k<sub>pol</sub> × k<sub>sat</sub> × k<sub>magnetic</sub>
         </div>
-        <div class="header-actions">
-            <button type="button" id="theme-toggle">Light theme</button>
-        </div>
-    </header>
-    <main>
-        <div class="card">
-            <div class="step">Step 3 – Shared Correction Factors</div>
-            <h1>Calculate correction factors</h1>
-            <p style="color:var(--text-muted);">k<sub>TP</sub>, k<sub>pol</sub>, k<sub>s</sub>{% if is_mr %} and magnetic field factor k<sub>B</sub>{% endif %} — reused for energies in this session.</p>
-            <form method="post" action="/session/{{ session.id }}/corrections">
-                <div class="grid grid-2">
-                    <div><label>Temperature (°C)</label><input type="number" step="any" name="temperature_C" value="20.0" required></div>
-                    <div><label>Pressure (hPa)</label><input type="number" step="any" name="pressure_hPa" value="1013.25" required></div>
-                </div>
-                <div class="grid grid-2">
-                    <div><label>Reading + polarity (nC)</label><input type="number" step="any" name="M_plus" value="20.0" required></div>
-                    <div><label>Reading − polarity (nC)</label><input type="number" step="any" name="M_minus" value="19.95" required></div>
-                </div>
-                <div class="grid grid-2">
-                    <div><label>Reading at V1 (higher)</label><input type="number" step="any" name="M1" value="20.0" required></div>
-                    <div><label>Reading at V2 (lower)</label><input type="number" step="any" name="M2" value="19.7" required></div>
-                </div>
-                <div class="grid grid-2">
-                    <div><label>V1 (V)</label><input type="number" step="any" name="V1" value="300" required></div>
-                    <div><label>V2 (V)</label><input type="number" step="any" name="V2" value="100" required></div>
-                </div>
-                {% if is_mr %}
-                <div class="card" style="background:var(--bg-input); margin:1rem 0;">
-                    <h3 style="font-size:1rem;">MR magnetic field correction</h3>
-                    <p class="note">Enter chamber-specific magnetic correction factor k<sub>B</sub> (or k<sub>Q,B</sub>) for 7 MV FFF in magnetic field. Not a PDD correction.</p>
-                    <label>k<sub>B</sub> (magnetic correction)</label>
+        {% endif %}
+
+        <form method="post" action="/session/{{ session.id }}/corrections">
+            <div class="grid-2" style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">
+                <label>Temperature (°C)
+                    <input type="number" step="any" name="temperature_C" value="20" required>
+                </label>
+                <label>Pressure (hPa)
+                    <input type="number" step="any" name="pressure_hPa" value="1013.25" required>
+                </label>
+            </div>
+            <label>k<sub>pol</sub> (polarity)
+                <input type="number" step="any" name="k_pol" value="1.000" required>
+            </label>
+            <label>k<sub>sat</sub> (ion recombination / saturation)
+                <input type="number" step="any" name="k_s" value="1.000" required>
+            </label>
+
+            {% if is_mr %}
+            <div style="margin-top:1rem;padding-top:0.75rem;border-top:1px solid var(--border)">
+                <h3 style="font-size:1rem;margin:0 0 0.5rem">MR magnetic field correction</h3>
+                <p class="note muted small">Chamber-specific magnetic correction k<sub>magnetic</sub> (also called k<sub>B</sub> / k<sub>Q,B</sub>) for the MR field.</p>
+                <label>k<sub>magnetic</sub>
                     <input type="number" step="any" name="k_B" value="1.000" required>
-                </div>
-                {% else %}
-                <input type="hidden" name="k_B" value="1.0">
-                {% endif %}
-                <label>Detector</label>
-                <select name="detector_id">
-                    <option value="">— Select —</option>
-                    {% for d in detectors %}
-                    <option value="{{ d.id }}">{{ d.name }} ({{ "%.5f"|format(d.calibration_factor) }})</option>
-                    {% endfor %}
-                </select>
-                <button type="submit" style="margin-top:1.3rem; width:100%;">Calculate &amp; Continue</button>
-            </form>
-        </div>
-    </main>
-    <footer>This project was developed by <strong>VRS DOSIMETRY SOLUTION</strong>, under the project <strong>GARUDA</strong>.</footer>
+                </label>
+            </div>
+            {% else %}
+            <input type="hidden" name="k_B" value="1.0">
+            {% endif %}
+
+            <button type="submit" class="btn btn-primary" style="margin-top:1rem;width:100%">Save corrections &amp; continue</button>
+        </form>
+    </div>
+</main>
 </body>
 </html>
