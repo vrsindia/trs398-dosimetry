@@ -5,8 +5,15 @@ import json
 import os
 from typing import List, Optional, Tuple
 
+from app.machine_category import (
+    normalize_category,
+    embed_category_in_notes,
+    extract_category_from_notes,
+)
+
 _LAST_ERROR = ""
 _LAST_FETCH_OK = False
+_CATEGORY_COLUMN_OK: Optional[bool] = None  # None unknown, True/False after probe
 
 
 def last_error() -> str:
@@ -80,7 +87,6 @@ def _http_json(method: str, endpoint: str, key: str, body=None, prefer: str = ""
 
 
 def _rest_get(path: str) -> Tuple[bool, List[dict]]:
-    """Return (ok, rows). ok=False means request failed — do not treat as empty table."""
     global _LAST_FETCH_OK
     url, key = _creds()
     if not url or not key:
@@ -105,6 +111,7 @@ def _rest_get(path: str) -> Tuple[bool, List[dict]]:
 
 
 def _rest_upsert(table: str, row: dict) -> bool:
+    global _CATEGORY_COLUMN_OK
     url, key = _creds()
     if not url or not key:
         _set_err("missing SUPABASE_URL or SUPABASE_KEY")
@@ -125,6 +132,10 @@ def _rest_upsert(table: str, row: dict) -> bool:
             prefer="resolution=merge-duplicates,return=representation",
         )
         if status in (200, 201, 204):
+            if "category" in attempt:
+                _CATEGORY_COLUMN_OK = True
+            elif "category" in row:
+                _CATEGORY_COLUMN_OK = False
             _set_err("")
             print("machine_store upsert OK", table, attempt.get("id"), status)
             return True
@@ -148,18 +159,23 @@ def _rest_upsert(table: str, row: dict) -> bool:
                         prefer="return=representation",
                     )
                     if status3 in (200, 201, 204):
+                        if "category" in attempt:
+                            _CATEGORY_COLUMN_OK = True
                         _set_err("")
                         return True
-                    # column error → try next attempt
                     blob = (raw3 or "") + (raw2 or "") + (raw or "")
                     if "category" in blob.lower() and "category" in attempt:
+                        _CATEGORY_COLUMN_OK = False
                         continue
                     _set_err("POST insert %s → %s %s" % (table, status3, (raw3 or "")[:250]))
                     continue
+                if "category" in attempt:
+                    _CATEGORY_COLUMN_OK = True
                 _set_err("")
                 return True
             blob = (raw or "") + (raw2 or "")
             if "category" in blob.lower() and "category" in attempt:
+                _CATEGORY_COLUMN_OK = False
                 continue
             _set_err(
                 "upsert %s failed POST %s %s | PATCH %s %s"
@@ -175,7 +191,20 @@ def _rest_upsert(table: str, row: dict) -> bool:
             _set_err("")
             return True
     except Exception as e:
-        _set_err("sb_upsert: " + str(e))
+        msg = str(e)
+        if "category" in msg.lower() and "category" in row:
+            try:
+                slim = dict(row)
+                slim.pop("category", None)
+                from app.db import sb_upsert
+                sb_upsert(table, slim)
+                _CATEGORY_COLUMN_OK = False
+                _set_err("")
+                return True
+            except Exception as e2:
+                _set_err("sb_upsert: " + str(e2))
+        else:
+            _set_err("sb_upsert: " + msg)
     return False
 
 
@@ -195,6 +224,10 @@ def _rest_delete(table: str, row_id: str) -> bool:
 
 
 def machine_to_row(m) -> dict:
+    cat = normalize_category(getattr(m, "category", None))
+    notes = str(getattr(m, "notes", "") or "")
+    # Always embed category tag so hydrate works even without DB column
+    notes = embed_category_in_notes(notes, cat)
     return {
         "id": str(m.id),
         "name": str(getattr(m, "name", "") or ""),
@@ -202,8 +235,8 @@ def machine_to_row(m) -> dict:
         "model": str(getattr(m, "model", "") or ""),
         "serial_number": str(getattr(m, "serial_number", "") or ""),
         "location": str(getattr(m, "location", "") or ""),
-        "notes": str(getattr(m, "notes", "") or ""),
-        "category": str(getattr(m, "category", "ct_linac") or "ct_linac"),
+        "notes": notes,
+        "category": cat,
     }
 
 
@@ -224,8 +257,20 @@ def beam_to_row(b) -> dict:
     }
 
 
+def _resolve_category(r: dict) -> str:
+    cat = r.get("category")
+    if cat:
+        return normalize_category(str(cat))
+    from_notes = extract_category_from_notes(r.get("notes") or "")
+    if from_notes:
+        return from_notes
+    return "ct_linac"
+
+
 def _row_to_linac(r: dict):
     from app.models import Linac
+
+    cat = _resolve_category(r)
     kwargs = dict(
         id=str(r["id"]),
         name=str(r.get("name") or ""),
@@ -235,7 +280,6 @@ def _row_to_linac(r: dict):
         location=str(r.get("location") or ""),
         notes=str(r.get("notes") or ""),
     )
-    cat = str(r.get("category") or "ct_linac")
     try:
         return Linac(**kwargs, category=cat)
     except TypeError:
@@ -247,6 +291,7 @@ def _row_to_linac(r: dict):
 
 def _row_to_beam(r: dict):
     from app.models import Beam
+
     return Beam(
         id=str(r["id"]),
         linac_id=str(r.get("machine_id") or ""),
@@ -263,18 +308,7 @@ def _row_to_beam(r: dict):
     )
 
 
-def fetch_machines_from_supabase() -> List[dict]:
-    ok, rows = _rest_get("machines?select=*&order=name")
-    return rows if ok else []
-
-
-def fetch_beams_from_supabase() -> List[dict]:
-    ok, rows = _rest_get("beams?select=*&order=nominal_energy")
-    return rows if ok else []
-
-
 def hydrate_machines() -> int:
-    """Replace memory from Supabase only when fetch succeeds."""
     from app.models import add_linac, add_beam, _LINACS, _BEAMS
 
     if not supabase_configured():
@@ -285,17 +319,12 @@ def hydrate_machines() -> int:
     ok_b, brows = _rest_get("beams?select=*&order=nominal_energy")
 
     if not ok_m:
-        # Do NOT clear memory on failed read — prevents wiping good data
         print("hydrate_machines: fetch failed, keeping memory:", last_error())
         return len(_LINACS)
 
     _LINACS.clear()
-    # Only clear beams if beam fetch ok; otherwise clear beams for machines we reload
     if ok_b:
         _BEAMS.clear()
-    else:
-        # remove beams whose machines no longer exist after machine reload
-        pass
 
     n = 0
     for r in mrows:
@@ -312,7 +341,6 @@ def hydrate_machines() -> int:
             except Exception as e:
                 print("hydrate beam skip:", e)
     else:
-        # drop orphan beams for machines not in DB
         keep = set(_LINACS.keys())
         for bid, b in list(_BEAMS.items()):
             if getattr(b, "linac_id", "") not in keep:
@@ -326,6 +354,11 @@ def save_machine_db(m) -> bool:
     if not supabase_configured():
         _set_err("Supabase not configured")
         return False
+    # Ensure category normalized on object
+    try:
+        m.category = normalize_category(getattr(m, "category", None))
+    except Exception:
+        pass
     ok = _rest_upsert("machines", machine_to_row(m))
     if ok:
         try:
@@ -333,7 +366,6 @@ def save_machine_db(m) -> bool:
             add_linac(m)
         except Exception:
             pass
-        # Reload only if fetch works; otherwise keep the just-saved memory object
         try:
             hydrate_machines()
         except Exception:
@@ -406,11 +438,15 @@ def status_dict() -> dict:
     ok, rows = (False, [])
     if url and key:
         ok, rows = _rest_get("machines?select=*&order=name")
+    cats = []
+    for r in rows or []:
+        cats.append({"name": r.get("name"), "category": _resolve_category(r)})
     return {
         "supabase_url_set": bool(url),
         "supabase_key_set": bool(key),
         "fetch_ok": ok,
         "machines_count": len(rows or []),
-        "machine_names": [r.get("name") for r in (rows or [])][:30],
+        "machines": cats[:30],
+        "category_column_ok": _CATEGORY_COLUMN_OK,
         "last_error": last_error(),
     }
