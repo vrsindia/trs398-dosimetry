@@ -84,14 +84,17 @@ FIELDS = (
 def _row_to_dept(r: dict):
     from app.models import Department
 
-    kwargs = {k: (r.get(k) or "") for k in FIELDS}
-    # Prefer non-empty defaults for name if blank
+    kwargs = {k: (r.get(k) if r.get(k) is not None else "") for k in FIELDS}
+    for k in kwargs:
+        if kwargs[k] is None:
+            kwargs[k] = ""
+        else:
+            kwargs[k] = str(kwargs[k])
     if not kwargs.get("name"):
         kwargs["name"] = "Radiation Oncology Department"
     try:
         return Department(**kwargs)
     except TypeError:
-        # older Department without some fields
         d = Department()
         for k, v in kwargs.items():
             if hasattr(d, k):
@@ -104,7 +107,7 @@ def fetch_department_row() -> Optional[dict]:
     if not url or not key:
         _set_err("missing SUPABASE_URL or SUPABASE_KEY")
         return None
-    # Prefer id = dept
+
     status, raw = _http(
         "GET",
         url + "/rest/v1/department?id=eq.dept&select=*",
@@ -116,76 +119,115 @@ def fetch_department_row() -> Optional[dict]:
             if isinstance(data, list) and data:
                 _set_err("")
                 return data[0]
-            if isinstance(data, dict):
+            if isinstance(data, dict) and data:
                 _set_err("")
                 return data
         except Exception as e:
             _set_err("parse: " + str(e))
             return None
-    # Any row
-    status2, raw2 = _http("GET", url + "/rest/v1/department?select=*&limit=1", key)
+    elif status == 404 or (status == 200 and raw in ("[]", "")):
+        pass
+    else:
+        # table missing?
+        if status in (404, 406) or "does not exist" in (raw or "").lower():
+            _set_err("department table missing or inaccessible: %s %s" % (status, (raw or "")[:150]))
+            return None
+
+    status2, raw2 = _http("GET", url + "/rest/v1/department?select=*&limit=5", key)
     if status2 == 200:
         try:
             data = json.loads(raw2 or "[]")
             if isinstance(data, list) and data:
                 _set_err("")
                 return data[0]
+            if isinstance(data, list) and not data:
+                _set_err("department table empty — insert id=dept row")
+                return None
         except Exception as e:
             _set_err("parse2: " + str(e))
-    _set_err("GET department → %s %s | %s %s" % (status, (raw or "")[:120], status2, (raw2 or "")[:120]))
+            return None
+    _set_err(
+        "GET department → %s %s | %s %s"
+        % (status, (raw or "")[:120], status2, (raw2 or "")[:120])
+    )
     return None
 
 
+def ensure_dept_row() -> bool:
+    """Insert default dept row if table is empty."""
+    url, key = _creds()
+    if not url or not key:
+        return False
+    row = {"id": "dept", "name": "Radiation Oncology Department"}
+    for k in FIELDS:
+        row.setdefault(k, "")
+    status, raw = _http(
+        "POST",
+        url + "/rest/v1/department?on_conflict=id",
+        key,
+        body=row,
+        prefer="resolution=merge-duplicates,return=minimal",
+    )
+    if status in (200, 201, 204):
+        return True
+    status2, raw2 = _http(
+        "POST", url + "/rest/v1/department", key, body=row,
+        prefer="return=minimal",
+    )
+    return status2 in (200, 201, 204)
+
+
 def load_department():
-    """Load Department from Supabase; fall back to memory and sync memory."""
     from app.models import get_department, update_department
 
     if not supabase_configured():
+        _set_err("Supabase not configured")
         return get_department()
 
     row = fetch_department_row()
     if not row:
-        # try supabase-py
-        try:
-            from app.db import use_db, sb_get, sb_select
-            if use_db():
-                row = sb_get("department", "dept")
-                if not row:
-                    rows = sb_select("department") or []
-                    row = rows[0] if rows else None
-        except Exception as e:
-            print("department_store sb:", e)
+        # try create default then re-fetch
+        if ensure_dept_row():
+            row = fetch_department_row()
+        if not row:
+            try:
+                from app.db import use_db, sb_get, sb_select
+                if use_db():
+                    row = sb_get("department", "dept")
+                    if not row:
+                        rows = sb_select("department") or []
+                        row = rows[0] if rows else None
+            except Exception as e:
+                print("department_store sb:", e)
 
     if not row:
         return get_department()
 
     dept = _row_to_dept(row)
-    # Keep in-memory mirror in sync for other code paths
     try:
         update_department(**{k: getattr(dept, k, "") for k in FIELDS if hasattr(dept, k)})
     except Exception:
         pass
+    _set_err("")
     return dept
 
 
 def save_department(**kwargs) -> bool:
-    """Upsert department to Supabase and update memory."""
     from app.models import get_department, update_department
 
-    # Merge into memory first
     update_department(**kwargs)
     current = get_department()
 
     row: Dict[str, Any] = {"id": "dept"}
     for k in FIELDS:
-        row[k] = getattr(current, k, "") or ""
+        val = getattr(current, k, "") or ""
+        row[k] = val
 
     if not supabase_configured():
         _set_err("Supabase not configured")
         return False
 
     url, key = _creds()
-    # Upsert
     status, raw = _http(
         "POST",
         url + "/rest/v1/department?on_conflict=id",
@@ -198,7 +240,6 @@ def save_department(**kwargs) -> bool:
         print("department_store save OK", status)
         return True
 
-    # PATCH
     status2, raw2 = _http(
         "PATCH",
         url + "/rest/v1/department?id=eq.dept",
@@ -209,10 +250,7 @@ def save_department(**kwargs) -> bool:
     if status2 in (200, 204):
         if status2 == 200 and (raw2 or "").strip() in ("", "[]"):
             status3, raw3 = _http(
-                "POST",
-                url + "/rest/v1/department",
-                key,
-                body=row,
+                "POST", url + "/rest/v1/department", key, body=row,
                 prefer="return=representation",
             )
             if status3 in (200, 201, 204):
@@ -223,7 +261,6 @@ def save_department(**kwargs) -> bool:
         _set_err("")
         return True
 
-    # supabase-py fallback
     try:
         from app.db import use_db, sb_upsert
         if use_db():
@@ -242,12 +279,15 @@ def save_department(**kwargs) -> bool:
 
 def status_dict() -> dict:
     url, key = _creds()
-    row = fetch_department_row() if url and key else None
+    row = None
+    if url and key:
+        row = fetch_department_row()
     return {
         "supabase_url_set": bool(url),
         "supabase_key_set": bool(key),
         "row_found": bool(row),
         "name": (row or {}).get("name") if row else None,
         "hospital": (row or {}).get("hospital") if row else None,
+        "city": (row or {}).get("city") if row else None,
         "last_error": last_error(),
     }
