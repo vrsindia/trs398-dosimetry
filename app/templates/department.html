@@ -4,22 +4,25 @@
 {% set role = (current_user.role if current_user else '')|lower %}
 {% set editor = can_edit if can_edit is defined else (role in ['developer', 'admin']) %}
 {% set form_open = show_form if show_form is defined else editor %}
+{% set d = dept if dept is defined else department %}
 
 <div class="page-header">
   <h1>Department</h1>
   <p class="muted">Department details and hospital logo. Developer and admin can edit and save directly.</p>
 </div>
 
+{% if db_note %}<p class="muted small">{{ db_note }} · <a href="/department-db-status">DB status</a></p>{% endif %}
+{% if message %}<div class="alert alert-error">{{ message }}</div>{% endif %}
 {% if saved %}<div class="alert alert-ok">Department details saved successfully.</div>{% endif %}
 {% if logo_ok %}<div class="alert alert-ok">Hospital logo uploaded successfully.</div>{% endif %}
 {% if logo_del %}<div class="alert alert-ok">Hospital logo removed.</div>{% endif %}
 {% if logo_err %}<div class="alert alert-error">Logo upload error: {{ logo_err }}</div>{% endif %}
 
-{% if dept.logo_url %}
+{% if d and d.logo_url %}
 <div class="card" style="margin-bottom:1rem">
   <p class="muted small" style="margin-top:0">Current hospital logo</p>
   <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap">
-    <img src="{{ dept.logo_url }}" alt="Department logo"
+    <img src="{{ d.logo_url }}" alt="Department logo"
          style="max-height:80px;max-width:220px;object-fit:contain;border:1px solid var(--border);border-radius:6px;padding:4px;background:var(--surface-2)">
     {% if editor %}
     <form method="post" action="/department/logo/delete"
@@ -49,33 +52,33 @@
     <legend>Edit department details</legend>
     <div class="grid-2">
       <label>Department name
-        <input name="name" value="{{ dept.name or '' }}" required>
+        <input name="name" value="{{ d.name or '' }}" required>
       </label>
       <label>Hospital / centre
-        <input name="hospital" value="{{ dept.hospital or '' }}">
+        <input name="hospital" value="{{ d.hospital or '' }}">
       </label>
     </div>
     <label>Address
-      <input name="address" value="{{ dept.address or '' }}">
+      <input name="address" value="{{ d.address or '' }}">
     </label>
     <div class="grid-2">
       <label>City
-        <input name="city" value="{{ dept.city or '' }}">
+        <input name="city" value="{{ d.city or '' }}">
       </label>
       <label>Country
-        <input name="country" value="{{ dept.country or '' }}">
+        <input name="country" value="{{ d.country or '' }}">
       </label>
     </div>
     <div class="grid-2">
       <label>Phone
-        <input name="phone" value="{{ dept.phone or '' }}">
+        <input name="phone" value="{{ d.phone or '' }}">
       </label>
       <label>Email
-        <input type="email" name="email" value="{{ dept.email or '' }}">
+        <input type="email" name="email" value="{{ d.email or '' }}">
       </label>
     </div>
     <label>Notes
-      <input name="notes" value="{{ dept.notes or '' }}">
+      <input name="notes" value="{{ d.notes or '' }}">
     </label>
   </fieldset>
   <div class="form-actions">
@@ -86,15 +89,15 @@
 
 {% else %}
 <div class="card result-card">
-  <table class="result-table wide">
-    <tr><th>Department</th><td>{{ dept.name or '—' }}</td></tr>
-    <tr><th>Hospital</th><td>{{ dept.hospital or '—' }}</td></tr>
-    <tr><th>Address</th><td>{{ dept.address or '—' }}</td></tr>
-    <tr><th>City</th><td>{{ dept.city or '—' }}</td></tr>
-    <tr><th>Country</th><td>{{ dept.country or '—' }}</td></tr>
-    <tr><th>Phone</th><td>{{ dept.phone or '—' }}</td></tr>
-    <tr><th>Email</th><td>{{ dept.email or '—' }}</td></tr>
-    <tr><th>Notes</th><td>{{ dept.notes or '—' }}</td></tr>
+  <table class="result-table wide data-table">
+    <tr><th>Department</th><td>{{ d.name or '—' }}</td></tr>
+    <tr><th>Hospital</th><td>{{ d.hospital or '—' }}</td></tr>
+    <tr><th>Address</th><td>{{ d.address or '—' }}</td></tr>
+    <tr><th>City</th><td>{{ d.city or '—' }}</td></tr>
+    <tr><th>Country</th><td>{{ d.country or '—' }}</td></tr>
+    <tr><th>Phone</th><td>{{ d.phone or '—' }}</td></tr>
+    <tr><th>Email</th><td>{{ d.email or '—' }}</td></tr>
+    <tr><th>Notes</th><td>{{ d.notes or '—' }}</td></tr>
   </table>
   <div class="form-actions" style="margin-top:1.25rem">
     {% if editor %}

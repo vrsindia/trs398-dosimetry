@@ -78,19 +78,23 @@ def register_department_routes(app, templates):
         logo_del = request.query_params.get("logo_del") == "1"
         logo_err = (request.query_params.get("logo_err") or "").replace("+", " ")
         msg = (request.query_params.get("msg") or "").replace("+", " ")
+        view_only = request.query_params.get("view") == "1"
         dept = _dept_object()
         db_note = ""
         if supabase_configured():
             if last_error():
-                db_note = "Supabase note: " + last_error()
+                db_note = "Supabase: " + last_error()
             else:
-                db_note = "Loaded from Supabase" if getattr(dept, "hospital", None) or getattr(dept, "name", None) else "Supabase connected (empty or default row)"
+                db_note = "Loaded from Supabase"
         else:
-            db_note = "Supabase not configured — showing memory defaults"
+            db_note = "Supabase not configured — memory defaults"
+        # Template expects `dept` (not department)
         ctx = {
             "current_user": user,
+            "dept": dept,
             "department": dept,
             "can_edit": can_edit,
+            "show_form": can_edit and not view_only,
             "saved": saved,
             "logo_ok": logo_ok,
             "logo_del": logo_del,
