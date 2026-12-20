@@ -10,118 +10,86 @@
 {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
 
 <div class="card" style="padding:0.75rem 1rem;margin-bottom:1rem;display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center">
-  <a class="btn btn-secondary btn-sm" href="/users-db-status" target="_blank">Check Supabase status</a>
+  <a class="btn btn-secondary btn-sm" href="/users-db-status">Check Supabase status</a>
   <a class="btn btn-primary btn-sm" href="/users/sync-to-supabase">Sync all users to Supabase</a>
 </div>
 
 {% set sec_list = section_perms if section_perms is defined else [] %}
 {% set sec_names = section_labels if section_labels is defined else {} %}
-{% set task_list = system_perms if system_perms is defined else [] %}
-{% set task_names = perm_labels if perm_labels is defined else {} %}
+{% set task_list = task_perms if task_perms is defined else [] %}
+{% set task_names = task_labels if task_labels is defined else {} %}
 
-<div class="card result-card">
-  <h2 style="margin-top:0">User directory</h2>
-
-  {% if users %}
-  {% for u in users %}
-  <details class="ucard">
-    <summary class="ucard-head">
-      <span class="ucard-title">
-        <strong>{{ u.full_name or u.username }}</strong>
-        <span class="muted small">@{{ u.username }}</span>
-      </span>
-      <span class="badge">{{ u.role }}</span>
-      {% if u.active %}
-      <span style="color:var(--success);font-weight:600;font-size:0.88rem">Active</span>
-      {% else %}
-      <span style="color:var(--danger);font-weight:600;font-size:0.88rem">Inactive</span>
-      {% endif %}
-    </summary>
-
-    <div class="ucard-body">
-      <form method="post" action="/users/{{ u.id }}/edit">
-        <div class="grid-2">
-          <label>Full name
-            <input name="full_name" value="{{ u.full_name or '' }}" required>
-          </label>
-          <label>Role
-            <select name="role">
-              {% for r in roles %}
-              <option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ r }}</option>
-              {% endfor %}
-            </select>
-          </label>
-        </div>
-        <label>New password <span class="muted small">(leave blank to keep)</span>
-          <input type="password" name="password" autocomplete="new-password">
+{% for u in users %}
+<details class="card user-edit" style="margin-bottom:0.75rem" {% if loop.first %}open{% endif %}>
+  <summary style="cursor:pointer;font-weight:600;padding:0.25rem 0">
+    {{ u.full_name }} <span class="muted small">(@{{ u.username }} · {{ u.role }})</span>
+  </summary>
+  <div style="margin-top:0.75rem">
+    <form method="post" action="/users/{{ u.id }}/update">
+      <div class="grid-2">
+        <label>Full name
+          <input type="text" name="full_name" value="{{ u.full_name }}">
         </label>
-
-        <fieldset class="perm-fieldset">
-          <legend>Section access</legend>
-          <div class="perm-grid">
-            {% for p in sec_list %}
-            <div class="perm-item">
-              <label class="check-label">
-                <input type="checkbox" name="permissions" value="{{ p }}"
-                  {% if u.permissions is defined and p in u.permissions %}checked{% endif %}>
-                <span class="perm-name">{{ sec_names.get(p, p) if sec_names else p }}</span>
-              </label>
-            </div>
+        <label>Role
+          <select name="role">
+            {% for r in roles %}
+            <option value="{{ r }}" {% if u.role == r %}selected{% endif %}>{{ r }}</option>
             {% endfor %}
-          </div>
-        </fieldset>
-
-        <fieldset class="perm-fieldset">
-          <legend>Task rights</legend>
-          <div class="perm-grid">
-            {% for p in task_list %}
-            <div class="perm-item">
-              <label class="check-label">
-                <input type="checkbox" name="permissions" value="{{ p }}"
-                  {% if u.permissions is defined and p in u.permissions %}checked{% endif %}>
-                <span class="perm-name">{{ task_names.get(p, p) if task_names else p }}</span>
-              </label>
-            </div>
-            {% endfor %}
-          </div>
-        </fieldset>
-
-        <label class="check-label" style="margin-top:0.85rem">
-          <input type="checkbox" name="active" value="1" {% if u.active %}checked{% endif %}>
-          <span>Active account</span>
+          </select>
         </label>
+        <label>New password (optional)
+          <input type="password" name="password" placeholder="Leave blank to keep">
+        </label>
+        <label>Active
+          <select name="active">
+            <option value="1" {% if u.active %}selected{% endif %}>Yes</option>
+            <option value="0" {% if not u.active %}selected{% endif %}>No</option>
+          </select>
+        </label>
+      </div>
 
-        <div class="form-actions" style="margin-top:1rem">
-          <button type="submit" class="btn btn-primary">Save user</button>
-        </div>
-      </form>
+      <h3 style="font-size:0.95rem;margin:1rem 0 0.5rem">Section access</h3>
+      <div class="home-grid" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr))">
+        {% for p in sec_list %}
+        <label class="check-label" style="display:flex;align-items:center;gap:0.4rem;margin:0">
+          <input type="checkbox" name="perm_{{ p }}" value="1" {% if u.has(p) %}checked{% endif %} style="width:auto;margin:0">
+          <span class="small">{{ sec_names.get(p, p) }}</span>
+        </label>
+        {% endfor %}
+      </div>
 
-      {% if u.role != 'developer' %}
-      <form method="post" action="/users/{{ u.id }}/delete" style="margin-top:0.5rem"
-            onsubmit="return confirm('Delete user {{ u.username }}?');">
-        <button type="submit" class="btn btn-danger btn-sm">Delete user</button>
-      </form>
-      {% endif %}
-    </div>
-  </details>
-  {% endfor %}
-  {% else %}
-  <p class="muted">No users yet.</p>
-  {% endif %}
-</div>
+      <h3 style="font-size:0.95rem;margin:1rem 0 0.5rem">Task rights</h3>
+      <div class="home-grid" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr))">
+        {% for p in task_list %}
+        <label class="check-label" style="display:flex;align-items:center;gap:0.4rem;margin:0">
+          <input type="checkbox" name="perm_{{ p }}" value="1" {% if u.has(p) %}checked{% endif %} style="width:auto;margin:0">
+          <span class="small">{{ task_names.get(p, p) }}</span>
+        </label>
+        {% endfor %}
+      </div>
 
-<div class="card form-card">
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">Save user</button>
+      </div>
+    </form>
+  </div>
+</details>
+{% else %}
+<p class="muted">No users loaded.</p>
+{% endfor %}
+
+<div class="card form-card" style="margin-top:1.25rem">
   <h2 style="margin-top:0">Add user</h2>
   <form method="post" action="/users/add">
     <div class="grid-2">
-      <label>Username *<input name="username" required autocomplete="off"></label>
-      <label>Full name *<input name="full_name" required></label>
-    </div>
-    <div class="grid-2">
-      <label>Password *<input type="password" name="password" required autocomplete="new-password"></label>
-      <label>Role *
-        <select name="role" required>
-          {% for r in roles %}<option value="{{ r }}">{{ r }}</option>{% endfor %}
+      <label>Username <input type="text" name="username" required></label>
+      <label>Full name <input type="text" name="full_name" required></label>
+      <label>Password <input type="password" name="password" required></label>
+      <label>Role
+        <select name="role">
+          {% for r in roles %}
+          <option value="{{ r }}" {% if r == 'physicist' %}selected{% endif %}>{{ r }}</option>
+          {% endfor %}
         </select>
       </label>
     </div>
@@ -130,64 +98,4 @@
     </div>
   </form>
 </div>
-
-<style>
-.ucard{
-  border:1px solid var(--border);
-  border-radius:10px;
-  background:var(--surface-2);
-  margin-bottom:0.65rem;
-  overflow:hidden;
-}
-.ucard[open]{
-  background:var(--surface);
-  border-color:var(--primary);
-}
-.ucard-head{
-  display:flex;
-  flex-wrap:wrap;
-  align-items:center;
-  gap:0.6rem 1rem;
-  padding:0.9rem 1rem;
-  cursor:pointer;
-  list-style:none;
-}
-.ucard-head::-webkit-details-marker{display:none}
-.ucard-head:hover{background:rgba(59,130,246,0.08)}
-.ucard-title{flex:1;min-width:140px}
-.ucard-body{
-  padding:0 1rem 1.15rem;
-  border-top:1px solid var(--border);
-}
-.perm-grid{
-  display:grid;
-  grid-template-columns:repeat(auto-fill,minmax(200px,1fr));
-  gap:0.45rem 0.75rem;
-  margin-top:0.5rem;
-}
-.perm-item{
-  background:var(--bg);
-  border:1px solid var(--border);
-  border-radius:8px;
-  padding:0.5rem 0.65rem;
-}
-.check-label{
-  display:flex;
-  align-items:center;
-  gap:0.5rem;
-  margin:0;
-  cursor:pointer;
-  font-weight:500;
-}
-.check-label input{width:auto;margin:0}
-.perm-name{font-size:0.88rem}
-.perm-fieldset{
-  margin-top:1rem;
-  border:1px solid var(--border);
-  border-radius:10px;
-  padding:0.85rem 1rem;
-  background:var(--surface-2);
-}
-.perm-fieldset legend{font-weight:650;padding:0 0.35rem}
-</style>
 {% endblock %}

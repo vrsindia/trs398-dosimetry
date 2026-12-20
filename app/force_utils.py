@@ -30,6 +30,11 @@ def _load():
 
     def register_force_utils(app, templates=None):
         try:
+            from app.auth_session_patch import install as install_sess
+            install_sess()
+        except Exception as e:
+            print("force_utils: auth_session_patch:", e)
+        try:
             _orig(app, templates)
         except TypeError:
             _orig(app)
@@ -112,7 +117,6 @@ def _install_extras(app, templates=None):
         install_corr(app, templates)
     except Exception as e:
         print("force_utils: corrections_fix:", e)
-    # Unified Brachytherapy hub (after QA routes registered)
     try:
         from app.main import templates as tpl
         templates = templates or tpl
@@ -121,6 +125,14 @@ def _install_extras(app, templates=None):
         print("force_utils: brachy_merge OK")
     except Exception as e:
         print("force_utils: brachy_merge:", e)
+    try:
+        from app.main import templates as tpl
+        templates = templates or tpl
+        from app.fix_oar import register_fix_oar
+        register_fix_oar(app, templates)
+        print("force_utils: fix_oar OK")
+    except Exception as e:
+        print("force_utils: fix_oar:", e)
 
 
 register_force_utils = _load()
