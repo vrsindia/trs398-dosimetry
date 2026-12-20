@@ -1,10 +1,26 @@
-"""OAR constraints library — load/edit/delete from Supabase only."""
+"""OAR constraints — mandatory/optional doses, references; Supabase only."""
 from __future__ import annotations
 
 from fastapi import Request, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 
 COOKIE = "dosepro_session"
+
+
+def _form_dict(form) -> dict:
+    """Collect all OAR fields from form into one dict."""
+    keys = [
+        "id", "organ", "endpoint", "metric", "notes",
+        "ref_title", "ref_authors", "ref_year", "ref_doi", "ref_url", "ref_citation",
+    ]
+    for fx in ("conventional", "fx1", "fx2", "fx3", "fx5"):
+        keys.append("%s_mandatory_gy" % fx)
+        keys.append("%s_optional_gy" % fx)
+    out = {}
+    for k in keys:
+        v = form.get(k)
+        out[k] = "" if v is None else str(v)
+    return out
 
 
 def register_fix_oar(app, templates):
@@ -62,29 +78,16 @@ def register_fix_oar(app, templates):
         )
 
     @app.post("/nt-constraints/add")
-    async def oar_add(
-        request: Request,
-        organ: str = Form(...),
-        endpoint: str = Form(""),
-        metric: str = Form("Dmax"),
-        conventional_gy: str = Form(""),
-        fx1_gy: str = Form(""),
-        fx2_gy: str = Form(""),
-        fx3_gy: str = Form(""),
-        fx5_gy: str = Form(""),
-        notes: str = Form(""),
-    ):
+    async def oar_add(request: Request):
         user = _user(request)
         if not user or not _is_dev(user):
             raise HTTPException(403, "Developer only")
         if not oar_store.supabase_configured():
-            return RedirectResponse(
-                "/nt-constraints?msg=Supabase+not+configured", 303,
-            )
-        row = constraint_from_form(
-            organ, endpoint, metric,
-            conventional_gy, fx1_gy, fx2_gy, fx3_gy, fx5_gy, notes,
-        )
+            return RedirectResponse("/nt-constraints?msg=Supabase+not+configured", 303)
+        form = await request.form()
+        data = _form_dict(form)
+        data["id"] = ""  # new id assigned in store
+        row = constraint_from_form(data)
         saved = oar_store.upsert_constraint(row)
         if not saved:
             return RedirectResponse(
@@ -94,31 +97,15 @@ def register_fix_oar(app, templates):
         return RedirectResponse("/nt-constraints?msg=Constraint+added", 303)
 
     @app.post("/nt-constraints/edit")
-    async def oar_edit(
-        request: Request,
-        id: str = Form(""),
-        index: str = Form(""),  # legacy ignored
-        organ: str = Form(...),
-        endpoint: str = Form(""),
-        metric: str = Form("Dmax"),
-        conventional_gy: str = Form(""),
-        fx1_gy: str = Form(""),
-        fx2_gy: str = Form(""),
-        fx3_gy: str = Form(""),
-        fx5_gy: str = Form(""),
-        notes: str = Form(""),
-    ):
+    async def oar_edit(request: Request):
         user = _user(request)
         if not user or not _is_dev(user):
             raise HTTPException(403, "Developer only")
-        cid = (id or "").strip()
-        if not cid:
+        form = await request.form()
+        data = _form_dict(form)
+        if not (data.get("id") or "").strip():
             return RedirectResponse("/nt-constraints?msg=Missing+constraint+id", 303)
-        row = constraint_from_form(
-            organ, endpoint, metric,
-            conventional_gy, fx1_gy, fx2_gy, fx3_gy, fx5_gy, notes,
-            id=cid,
-        )
+        row = constraint_from_form(data)
         saved = oar_store.upsert_constraint(row)
         if not saved:
             return RedirectResponse(
@@ -128,11 +115,7 @@ def register_fix_oar(app, templates):
         return RedirectResponse("/nt-constraints?msg=Constraint+updated", 303)
 
     @app.post("/nt-constraints/delete")
-    async def oar_delete(
-        request: Request,
-        id: str = Form(""),
-        index: str = Form(""),  # legacy ignored
-    ):
+    async def oar_delete(request: Request, id: str = Form("")):
         user = _user(request)
         if not user or not _is_dev(user):
             raise HTTPException(403, "Developer only")
@@ -147,5 +130,5 @@ def register_fix_oar(app, templates):
             )
         return RedirectResponse("/nt-constraints?msg=Constraint+deleted", 303)
 
-    print("fix_oar: OAR constraints use Supabase only")
+    print("fix_oar: mandatory/optional + references")
     return True

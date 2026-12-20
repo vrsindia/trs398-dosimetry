@@ -2,34 +2,23 @@
 {% block title %}OAR constraints — DOSE pro{% endblock %}
 {% block content %}
 {% set metric_options = [
-  'Dmax',
-  'Dmean',
-  'D0.03cc',
-  'D0.1cc',
-  'D1cc',
-  'D2cc',
-  'D5cc',
-  'D10cc',
-  'PRV Dmax',
-  'V5 Gy',
-  'V10 Gy',
-  'V20 Gy',
-  'V30 Gy',
-  'V40 Gy',
-  'V50 Gy',
-  'V55 Gy',
-  'V60 Gy',
-  'V70 Gy',
-  'V50%',
-  'V100%',
-  'Mean dose',
-  'Other'
+  'Dmax','Dmean','D0.03cc','D0.1cc','D1cc','D2cc','D5cc','D10cc','PRV Dmax',
+  'V5 Gy','V10 Gy','V20 Gy','V30 Gy','V40 Gy','V50 Gy','V55 Gy','V60 Gy','V70 Gy',
+  'V50%','V100%','Mean dose','Other'
 ] %}
+{% set fx_list = [
+  ('conventional', 'Conventional'),
+  ('fx1', '1 fraction'),
+  ('fx2', '2 fractions'),
+  ('fx3', '3 fractions'),
+  ('fx5', '5 fractions')
+] %}
+
 <div class="page-header">
   <h1>OAR constraints</h1>
   <p class="muted">
-    Organ-at-risk dose limits for planning. Stored in Supabase only.
-    Columns: conventional and 1 / 2 / 3 / 5 fraction schedules (Gy).
+    Planning limits with <strong>mandatory</strong> and <strong>optional</strong> dose (Gy) for each fractionation,
+    plus reference paper details. Stored in Supabase only.
     {% if can_edit %}<br>Developer / admin can add, edit or delete rows.{% endif %}
   </p>
 </div>
@@ -37,7 +26,7 @@
 {% if message %}<div class="alert alert-ok">{{ message }}</div>{% endif %}
 {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
 {% if supabase_ok is defined and not supabase_ok %}
-<div class="alert alert-warning">Supabase is not configured. Set SUPABASE_URL and SUPABASE_KEY.</div>
+<div class="alert alert-warning">Supabase is not configured.</div>
 {% endif %}
 
 <div class="card result-card">
@@ -50,12 +39,12 @@
         <th>Organ</th>
         <th>Endpoint</th>
         <th>Metric</th>
-        <th>Conventional</th>
-        <th>1 fx</th>
-        <th>2 fx</th>
-        <th>3 fx</th>
-        <th>5 fx</th>
-        <th>Notes</th>
+        <th>Conventional<br><span class="muted small">M / O</span></th>
+        <th>1 fx<br><span class="muted small">M / O</span></th>
+        <th>2 fx<br><span class="muted small">M / O</span></th>
+        <th>3 fx<br><span class="muted small">M / O</span></th>
+        <th>5 fx<br><span class="muted small">M / O</span></th>
+        <th>Reference</th>
         {% if can_edit %}<th>Actions</th>{% endif %}
       </tr>
     </thead>
@@ -65,12 +54,26 @@
         <td><strong>{{ c.organ }}</strong></td>
         <td>{{ c.endpoint }}</td>
         <td>{{ c.metric }}</td>
-        <td>{% if c.conventional_gy is not none %}{{ "%.1f"|format(c.conventional_gy) }}{% else %}—{% endif %}</td>
-        <td>{% if c.fx1_gy is not none %}{{ "%.1f"|format(c.fx1_gy) }}{% else %}—{% endif %}</td>
-        <td>{% if c.fx2_gy is not none %}{{ "%.1f"|format(c.fx2_gy) }}{% else %}—{% endif %}</td>
-        <td>{% if c.fx3_gy is not none %}{{ "%.1f"|format(c.fx3_gy) }}{% else %}—{% endif %}</td>
-        <td>{% if c.fx5_gy is not none %}{{ "%.1f"|format(c.fx5_gy) }}{% else %}—{% endif %}</td>
-        <td class="muted small">{{ c.notes }}</td>
+        {% for fx, _label in fx_list %}
+        <td class="small">
+          {% set m = c[fx ~ '_mandatory_gy'] %}
+          {% set o = c[fx ~ '_optional_gy'] %}
+          <span title="Mandatory">{% if m is not none %}{{ "%.1f"|format(m) }}{% else %}—{% endif %}</span>
+          <span class="muted">/</span>
+          <span title="Optional">{% if o is not none %}{{ "%.1f"|format(o) }}{% else %}—{% endif %}</span>
+        </td>
+        {% endfor %}
+        <td class="muted small" style="max-width:12rem">
+          {% if c.ref_title %}<strong>{{ c.ref_title }}</strong>{% endif %}
+          {% if c.ref_authors %}<br>{{ c.ref_authors }}{% endif %}
+          {% if c.ref_year %} ({{ c.ref_year }}){% endif %}
+          {% if c.ref_doi %}<br>DOI: {{ c.ref_doi }}{% endif %}
+          {% if c.ref_url %}<br><a href="{{ c.ref_url }}" target="_blank" rel="noopener">Link</a>{% endif %}
+          {% if c.ref_citation %}<br>{{ c.ref_citation }}{% endif %}
+          {% if not c.ref_title and not c.ref_citation and not c.ref_doi %}
+            {% if c.notes %}{{ c.notes }}{% else %}—{% endif %}
+          {% endif %}
+        </td>
         {% if can_edit %}
         <td style="white-space:nowrap">
           <button type="button" class="btn btn-secondary btn-sm" onclick='startEdit({{ c|tojson }})'>Edit</button>
@@ -86,10 +89,11 @@
     </tbody>
   </table>
   </div>
+  <p class="muted small" style="margin-top:0.75rem">M = mandatory · O = optional (Gy)</p>
   {% else %}
   <div class="empty-state">
     <h3>No constraints yet</h3>
-    <p>Add rows below or insert into the <code>oar_constraints</code> table in Supabase.</p>
+    <p>Add rows below after running the updated Supabase SQL for new columns.</p>
   </div>
   {% endif %}
 </div>
@@ -99,6 +103,7 @@
   <h2 style="margin-top:0" id="form-title">Add constraint</h2>
   <form method="post" action="/nt-constraints/add" id="constraint-form">
     <input type="hidden" name="id" id="f-id" value="">
+
     <div class="grid-2">
       <label>Organ
         <input type="text" name="organ" id="f-organ" required placeholder="e.g. Spinal cord">
@@ -114,29 +119,48 @@
         </select>
       </label>
       <label>Notes
-        <input type="text" name="notes" id="f-notes" placeholder="Protocol reference">
+        <input type="text" name="notes" id="f-notes" placeholder="Internal note">
       </label>
     </div>
-    <fieldset style="margin-top:0.75rem">
-      <legend>Dose limits (Gy)</legend>
+
+    <fieldset style="margin-top:1rem">
+      <legend>Dose limits (Gy) — mandatory and optional</legend>
+      {% for fx, label in fx_list %}
+      <div class="grid-2" style="margin-bottom:0.65rem;padding-bottom:0.65rem;border-bottom:1px solid var(--border)">
+        <label style="margin:0"><strong>{{ label }}</strong> — mandatory
+          <input type="number" step="0.1" name="{{ fx }}_mandatory_gy" id="f-{{ fx }}-m" placeholder="Required limit">
+        </label>
+        <label style="margin:0">{{ label }} — optional
+          <input type="number" step="0.1" name="{{ fx }}_optional_gy" id="f-{{ fx }}-o" placeholder="Ideal / preferred">
+        </label>
+      </div>
+      {% endfor %}
+    </fieldset>
+
+    <fieldset style="margin-top:1rem">
+      <legend>Reference paper</legend>
       <div class="grid-2">
-        <label>Conventional
-          <input type="number" step="0.1" name="conventional_gy" id="f-conv" placeholder="e.g. 50">
+        <label>Title
+          <input type="text" name="ref_title" id="f-ref-title" placeholder="Paper title">
         </label>
-        <label>1 fraction
-          <input type="number" step="0.1" name="fx1_gy" id="f-fx1" placeholder="e.g. 14">
+        <label>Authors
+          <input type="text" name="ref_authors" id="f-ref-authors" placeholder="e.g. Benedict et al.">
         </label>
-        <label>2 fractions
-          <input type="number" step="0.1" name="fx2_gy" id="f-fx2" placeholder="e.g. 18">
+        <label>Year
+          <input type="text" name="ref_year" id="f-ref-year" placeholder="e.g. 2010">
         </label>
-        <label>3 fractions
-          <input type="number" step="0.1" name="fx3_gy" id="f-fx3" placeholder="e.g. 21.9">
+        <label>DOI
+          <input type="text" name="ref_doi" id="f-ref-doi" placeholder="10.xxxx/…">
         </label>
-        <label>5 fractions
-          <input type="number" step="0.1" name="fx5_gy" id="f-fx5" placeholder="e.g. 30">
+        <label>URL
+          <input type="url" name="ref_url" id="f-ref-url" placeholder="https://…">
+        </label>
+        <label>Full citation
+          <input type="text" name="ref_citation" id="f-ref-citation" placeholder="Journal citation text">
         </label>
       </div>
     </fieldset>
+
     <div class="form-actions">
       <button type="submit" class="btn btn-primary" id="form-submit">Add constraint</button>
       <button type="button" class="btn btn-secondary" id="form-cancel" style="display:none" onclick="cancelEdit()">Cancel edit</button>
@@ -146,6 +170,7 @@
 
 <script>
 function val(v) { return (v === null || v === undefined) ? '' : v; }
+var FX = ['conventional','fx1','fx2','fx3','fx5'];
 function setMetric(m) {
   var sel = document.getElementById('f-metric');
   if (!sel) return;
@@ -154,7 +179,6 @@ function setMetric(m) {
     if (sel.options[i].value === m) { sel.selectedIndex = i; found = true; break; }
   }
   if (!found) {
-    // Legacy value not in list → select Other
     for (var j = 0; j < sel.options.length; j++) {
       if (sel.options[j].value === 'Other') { sel.selectedIndex = j; break; }
     }
@@ -168,11 +192,16 @@ function startEdit(c) {
   document.getElementById('f-endpoint').value = c.endpoint || '';
   setMetric(c.metric || 'Dmax');
   document.getElementById('f-notes').value = c.notes || '';
-  document.getElementById('f-conv').value = val(c.conventional_gy);
-  document.getElementById('f-fx1').value = val(c.fx1_gy);
-  document.getElementById('f-fx2').value = val(c.fx2_gy);
-  document.getElementById('f-fx3').value = val(c.fx3_gy);
-  document.getElementById('f-fx5').value = val(c.fx5_gy);
+  FX.forEach(function(fx) {
+    document.getElementById('f-' + fx + '-m').value = val(c[fx + '_mandatory_gy']);
+    document.getElementById('f-' + fx + '-o').value = val(c[fx + '_optional_gy']);
+  });
+  document.getElementById('f-ref-title').value = c.ref_title || '';
+  document.getElementById('f-ref-authors').value = c.ref_authors || '';
+  document.getElementById('f-ref-year').value = c.ref_year || '';
+  document.getElementById('f-ref-doi').value = c.ref_doi || '';
+  document.getElementById('f-ref-url').value = c.ref_url || '';
+  document.getElementById('f-ref-citation').value = c.ref_citation || '';
   document.getElementById('form-submit').textContent = 'Save changes';
   document.getElementById('form-cancel').style.display = '';
   document.getElementById('edit-card').scrollIntoView({ behavior: 'smooth' });
@@ -181,10 +210,17 @@ function cancelEdit() {
   document.getElementById('form-title').textContent = 'Add constraint';
   document.getElementById('constraint-form').action = '/nt-constraints/add';
   document.getElementById('f-id').value = '';
-  ['f-organ','f-endpoint','f-notes','f-conv','f-fx1','f-fx2','f-fx3','f-fx5'].forEach(function(id){
+  document.getElementById('f-organ').value = '';
+  document.getElementById('f-endpoint').value = '';
+  document.getElementById('f-notes').value = '';
+  setMetric('Dmax');
+  FX.forEach(function(fx) {
+    document.getElementById('f-' + fx + '-m').value = '';
+    document.getElementById('f-' + fx + '-o').value = '';
+  });
+  ['f-ref-title','f-ref-authors','f-ref-year','f-ref-doi','f-ref-url','f-ref-citation'].forEach(function(id){
     document.getElementById(id).value = '';
   });
-  setMetric('Dmax');
   document.getElementById('form-submit').textContent = 'Add constraint';
   document.getElementById('form-cancel').style.display = 'none';
 }
