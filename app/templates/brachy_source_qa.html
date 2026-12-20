@@ -1,33 +1,16 @@
 {% extends "base.html" %}
-{% block title %}Brachy Source QA — DOSE pro{% endblock %}
+{% block title %}Brachytherapy — DOSE pro{% endblock %}
 {% block content %}
 <div class="page-header">
-  <h1>Brachytherapy source QA</h1>
-  <p class="muted">Tolerances come from the Tolerances library (read-only here). Save is enabled only when the result is within tolerance.</p>
+  <h1>Brachytherapy</h1>
+  <p class="muted">Source strength and source QA. Tolerances come from the Tolerances library (read-only here).</p>
 </div>
 
 {% if message %}<div class="alert alert-ok">{{ message }}</div>{% endif %}
 {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
 
-<div class="card" style="padding:0.75rem;margin-bottom:1rem;display:flex;flex-wrap:wrap;gap:0.4rem">
-  {% set tabs = [
-    ('ton_toff','Source transit time'),
-    ('timer_error','Timer error'),
-    ('linearity','Timer linearity'),
-    ('decay','Decay factor'),
-    ('single','Single source vs TPS'),
-    ('multi','Multi source vs TPS'),
-    ('contamination','Contamination test'),
-    ('position','Positioning accuracy'),
-    ('leakage','Unit leakage'),
-    ('survey','Installation survey')
-  ] %}
-  {% for id, label in tabs %}
-  <a class="btn btn-sm {% if section==id %}btn-primary{% else %}btn-secondary{% endif %}" href="/brachy-source-qa?section={{ id }}">{{ label }}</a>
-  {% endfor %}
-  <a class="btn btn-sm btn-secondary" href="/tolerances">Tolerances library</a>
-  <a class="btn btn-sm btn-secondary" href="/history?section=brachy">History</a>
-</div>
+{% include "brachy_hub_tabs.html" %}
+<p class="muted small" style="margin-top:-0.5rem;margin-bottom:1rem"><a href="/tolerances">Tolerances library</a></p>
 
 {% if tol_display %}
 <div class="card" style="padding:0.65rem 1rem;margin-bottom:1rem;border-left:4px solid var(--primary)">
