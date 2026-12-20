@@ -5,9 +5,9 @@
   <h1>OAR constraints</h1>
   <p class="muted">
     Organ-at-risk dose limits for radiotherapy planning.
-    Values are listed for <strong>conventional</strong> fractionation and for
-    <strong>1, 2, 3 and 5 fraction</strong> schedules (Gy).
-    Reference library only — verify against local protocol (e.g. TG-101 / QUANTEC).
+    Values are stored in <strong>Supabase</strong> only (no hardcoded library in the app).
+    Columns: <strong>conventional</strong> and <strong>1 / 2 / 3 / 5 fraction</strong> schedules (Gy).
+    Verify against local protocol (e.g. TG-101 / QUANTEC).
     {% if can_edit %}<br><strong>Developer / admin:</strong> add, edit or delete rows below.{% endif %}
   </p>
 </div>
@@ -17,6 +17,9 @@
 {% endif %}
 {% if error %}
 <div class="alert alert-error">{{ error }}</div>
+{% endif %}
+{% if supabase_ok is defined and not supabase_ok %}
+<div class="alert alert-warning">Supabase is not configured. Constraints cannot be loaded or saved until SUPABASE_URL and SUPABASE_KEY are set.</div>
 {% endif %}
 
 <div class="card result-card">
@@ -53,10 +56,10 @@
         {% if can_edit %}
         <td style="white-space:nowrap">
           <button type="button" class="btn btn-secondary btn-sm"
-            onclick='startEdit({{ loop.index0 }}, {{ c|tojson }})'>Edit</button>
+            onclick='startEdit({{ c|tojson }})'>Edit</button>
           <form method="post" action="/nt-constraints/delete" style="display:inline"
                 onsubmit="return confirm('Delete this constraint?');">
-            <input type="hidden" name="index" value="{{ loop.index0 }}">
+            <input type="hidden" name="id" value="{{ c.id }}">
             <button type="submit" class="btn btn-danger btn-sm">Delete</button>
           </form>
         </td>
@@ -67,37 +70,37 @@
   </table>
   </div>
   {% else %}
-  <p class="muted">No constraints defined yet.</p>
+  <div class="empty-state">
+    <h3>No constraints in database</h3>
+    <p>Nothing is stored in the app code. Add rows below (developer/admin) or insert into the <code>oar_constraints</code> table in Supabase.</p>
+  </div>
   {% endif %}
-  <p class="muted small" style="margin-top:0.75rem">All dose values in Gy. Empty cells (—) mean not specified for that scheme.</p>
 </div>
 
 {% if can_edit %}
 <div class="card form-card" id="edit-card">
   <h2 style="margin-top:0" id="form-title">Add constraint</h2>
-  <form method="post" id="constraint-form" action="/nt-constraints/add">
-    <input type="hidden" name="index" id="f-index" value="">
+  <form method="post" action="/nt-constraints/add" id="constraint-form">
+    <input type="hidden" name="id" id="f-id" value="">
     <div class="grid-2">
       <label>Organ
-        <input name="organ" id="f-organ" required placeholder="e.g. Spinal cord">
+        <input type="text" name="organ" id="f-organ" required placeholder="e.g. Spinal cord">
       </label>
       <label>Endpoint
-        <input name="endpoint" id="f-endpoint" placeholder="e.g. Myelopathy">
+        <input type="text" name="endpoint" id="f-endpoint" placeholder="e.g. Myelopathy">
       </label>
-    </div>
-    <div class="grid-2">
       <label>Metric
-        <input name="metric" id="f-metric" value="Dmax" placeholder="Dmax / Mean / Volume">
+        <input type="text" name="metric" id="f-metric" value="Dmax" placeholder="Dmax / Mean / Vxx">
       </label>
       <label>Notes
-        <input name="notes" id="f-notes" placeholder="Source or caveat">
+        <input type="text" name="notes" id="f-notes" placeholder="Protocol reference">
       </label>
     </div>
-    <fieldset>
+    <fieldset style="margin-top:0.75rem">
       <legend>Dose limits (Gy)</legend>
-      <div class="grid-3">
+      <div class="grid-2">
         <label>Conventional
-          <input type="number" step="0.1" name="conventional_gy" id="f-conv" placeholder="e.g. 45">
+          <input type="number" step="0.1" name="conventional_gy" id="f-conv" placeholder="e.g. 50">
         </label>
         <label>1 fraction
           <input type="number" step="0.1" name="fx1_gy" id="f-fx1" placeholder="e.g. 14">
@@ -105,8 +108,6 @@
         <label>2 fractions
           <input type="number" step="0.1" name="fx2_gy" id="f-fx2" placeholder="e.g. 18">
         </label>
-      </div>
-      <div class="grid-2" style="margin-top:0.5rem">
         <label>3 fractions
           <input type="number" step="0.1" name="fx3_gy" id="f-fx3" placeholder="e.g. 21.9">
         </label>
@@ -124,10 +125,10 @@
 
 <script>
 function val(v) { return (v === null || v === undefined) ? '' : v; }
-function startEdit(index, c) {
+function startEdit(c) {
   document.getElementById('form-title').textContent = 'Edit constraint';
   document.getElementById('constraint-form').action = '/nt-constraints/edit';
-  document.getElementById('f-index').value = index;
+  document.getElementById('f-id').value = c.id || '';
   document.getElementById('f-organ').value = c.organ || '';
   document.getElementById('f-endpoint').value = c.endpoint || '';
   document.getElementById('f-metric').value = c.metric || 'Dmax';
@@ -144,7 +145,7 @@ function startEdit(index, c) {
 function cancelEdit() {
   document.getElementById('form-title').textContent = 'Add constraint';
   document.getElementById('constraint-form').action = '/nt-constraints/add';
-  document.getElementById('f-index').value = '';
+  document.getElementById('f-id').value = '';
   ['f-organ','f-endpoint','f-notes','f-conv','f-fx1','f-fx2','f-fx3','f-fx5'].forEach(function(id){
     document.getElementById(id).value = '';
   });
