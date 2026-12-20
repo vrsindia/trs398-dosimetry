@@ -1,15 +1,22 @@
 {% extends "base.html" %}
-{% block title %}Brachytherapy well chamber — DOSE pro{% endblock %}
+{% block title %}Brachytherapy — DOSE pro{% endblock %}
 {% block content %}
 <div class="page-header">
-  <h1>Brachytherapy — source strength</h1>
-  <p class="muted">Well-chamber air kerma strength (S<sub>K</sub>) calculation with decay and k<sub>TP</sub>.</p>
+  <h1>Brachytherapy</h1>
+  <p class="muted">Source strength (well chamber) and source QA — transit, timer, decay, TG-43, leakage and survey.</p>
 </div>
 
+{% set section = section if section is defined else 'strength' %}
+{% include "brachy_hub_tabs.html" %}
+
 {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+{% if message %}<div class="alert alert-ok">{{ message }}</div>{% endif %}
 
 <div class="card form-card">
+  <h2 style="margin-top:0;font-size:1.1rem">Source strength (well chamber)</h2>
+  <p class="muted small">Air kerma strength S<sub>K</sub> with decay and k<sub>TP</sub>.</p>
   <form method="post" action="/brachy">
+    <input type="hidden" name="section" value="strength">
     <div class="grid-2">
       <label>Nuclide
         <select name="nuclide">
@@ -71,7 +78,6 @@
                value="{{ inputs.measurement_datetime if inputs and inputs.measurement_datetime else '' }}">
       </label>
     </div>
-    <p class="muted small">You can also type ISO datetime (e.g. 2025-06-01T12:00:00) if the browser field is cleared.</p>
 
     <label>k<sub>other</sub>
       <input type="number" step="any" name="k_other"
@@ -80,7 +86,6 @@
 
     <div class="form-actions">
       <button type="submit" class="btn btn-primary">Calculate air kerma strength</button>
-      <a href="/brachy-source-qa" class="btn btn-secondary">Brachy source QA</a>
     </div>
   </form>
 </div>
@@ -92,7 +97,6 @@
     {{ "%.4f"|format(result.air_kerma_strength) }}
   </div>
   <p class="muted">Air kerma strength S<sub>K</sub> (unit of the calibration factor)</p>
-
   <table class="data-table" style="margin-top:1rem;width:100%">
     <tr><th>Factor</th><th>Value</th></tr>
     <tr><td>Decay factor</td><td>{{ "%.6f"|format(result.decay_factor) }}</td></tr>
@@ -100,7 +104,6 @@
     <tr><td>N<sub>SK</sub></td><td>{{ result.factors_used.N_SK if result.factors_used is defined else '—' }}</td></tr>
     <tr><td>Nuclide</td><td>{{ result.factors_used.nuclide if result.factors_used is defined else '—' }}</td></tr>
   </table>
-
   <p class="muted small" style="margin-top:0.75rem">
     S<sub>K</sub> = M × N<sub>SK</sub> × k<sub>TP</sub> × k<sub>ion</sub> × k<sub>other</sub> × decay factor
   </p>

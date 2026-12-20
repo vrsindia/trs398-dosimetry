@@ -1,0 +1,21 @@
+{# Shared tab strip for unified Brachytherapy section #}
+{% set sec = section if section is defined and section else 'strength' %}
+<div class="card" style="padding:0.75rem;margin-bottom:1rem;display:flex;flex-wrap:wrap;gap:0.4rem">
+  <a class="btn btn-sm {% if sec == 'strength' %}btn-primary{% else %}btn-secondary{% endif %}" href="/brachy?section=strength">Source strength</a>
+  {% set qa_tabs = [
+    ('ton_toff','Source transit time'),
+    ('timer_error','Timer error'),
+    ('linearity','Timer linearity'),
+    ('decay','Decay factor'),
+    ('single','Single source vs TPS'),
+    ('multi','Multi source vs TPS'),
+    ('contamination','Contamination test'),
+    ('position','Positioning accuracy'),
+    ('leakage','Unit leakage'),
+    ('survey','Installation survey')
+  ] %}
+  {% for id, label in qa_tabs %}
+  <a class="btn btn-sm {% if sec == id %}btn-primary{% else %}btn-secondary{% endif %}" href="/brachy?section={{ id }}">{{ label }}</a>
+  {% endfor %}
+  <a class="btn btn-sm btn-secondary" href="/history?section=brachy">History</a>
+</div>
