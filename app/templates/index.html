@@ -2,8 +2,11 @@
 {% block title %}Home — DOSE pro{% endblock %}
 {% block content %}
 <div class="page-header home-header">
-  <h1 class="brand-title">DOSE pro</h1>
-  <p class="brand-sub">Clinical dosimetry solution</p>
+  <div class="home-logo">
+    <span class="logo-mark logo-mark-lg" aria-hidden="true"></span>
+    <h1 class="logo-word logo-word-lg"><span class="logo-dose">DOSE</span><span class="logo-pro">pro</span></h1>
+  </div>
+  <p class="brand-sub">Clinical radiotherapy dosimetry</p>
 </div>
 
 {% set u = current_user %}
@@ -21,17 +24,17 @@
     {% if u and (u.has('sec_brachy') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-teal" href="/brachy">
       <h2>Brachytherapy</h2>
-      <p>Source strength, transit time, timer QA, decay, TG-43, leakage and survey.</p>
+      <p>Source strength and source QA.</p>
     </a>
     {% endif %}
     {% if u %}
     <a class="home-card card-sky" href="/daily-qa">
       <h2>Daily QA checklist</h2>
-      <p>Quick checklist</p>
+      <p>Machine-specific quick checks.</p>
     </a>
     <a class="home-card card-indigo" href="/mechanical-qa">
       <h2>Mechanical QA</h2>
-      <p>Mechanical QA checklist</p>
+      <p>Geometry and safety checklist.</p>
     </a>
     {% endif %}
   </div>
@@ -43,55 +46,55 @@
     {% if u and (u.has('sec_activity') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-cyan" href="/activity">
       <h2>Source activity</h2>
-      <p>Decay-corrected activity with isotope library.</p>
+      <p>Decay-corrected activity.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_bed') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-violet" href="/bed">
       <h2>BED / EQD2</h2>
-      <p>Biologically effective dose calculator.</p>
+      <p>Biologically effective dose.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_bed_combined') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-indigo" href="/bed-combined">
       <h2>EBRT + brachy BED</h2>
-      <p>Combined external beam and multi-fraction brachytherapy BED.</p>
+      <p>Combined modality BED.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_gap') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-amber" href="/gap">
       <h2>Gap correction</h2>
-      <p>BED-based treatment gap correction factor.</p>
+      <p>BED-based treatment gap factor.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_fractionation') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-rose" href="/fractionation">
       <h2>Fractionation pattern</h2>
-      <p>Solve fractionations for a target BED.</p>
+      <p>Solve fractions for a target BED.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_eqsquare') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-lime" href="/eqsquare">
       <h2>Equivalent square</h2>
-      <p>Equivalent square field calculator.</p>
+      <p>Field size calculator.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_mu') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-emerald" href="/mu">
       <h2>MU calculator</h2>
-      <p>Photon and electron monitor units.</p>
+      <p>Photon and electron MU estimates.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_units') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-sky" href="/units">
       <h2>Units converter</h2>
-      <p>Gy ↔ cGy, Ci ↔ Bq and related units.</p>
+      <p>Gy ↔ cGy, Ci ↔ Bq.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_nt_constraints') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-fuchsia" href="/nt-constraints">
       <h2>OAR constraints</h2>
-      <p>Organ-at-risk limits by fractionation.</p>
+      <p>Planning limits by fractionation.</p>
     </a>
     {% endif %}
   </div>
@@ -103,25 +106,25 @@
     {% if u and (u.has('sec_libraries') or u.has('library_view') or u.role in ['developer','admin']) %}
     <a class="home-card card-blue" href="/linacs">
       <h2>Machines</h2>
-      <p>Linacs and brachytherapy units.</p>
+      <p>Linacs and brachy units.</p>
     </a>
     <a class="home-card card-teal" href="/detectors">
       <h2>Detectors</h2>
-      <p>Chamber library and calibration factors.</p>
+      <p>Chamber library.</p>
     </a>
     <a class="home-card card-amber" href="/tolerances">
       <h2>Tolerances</h2>
-      <p>Output and TPR tolerance tables.</p>
+      <p>Output and QA limits.</p>
     </a>
     {% endif %}
     {% if is_staff %}
     <a class="home-card card-indigo" href="/library/edit-checklist">
       <h2>Edit checklist</h2>
-      <p>Configure Daily QA items, tolerances and Yes/No questions.</p>
+      <p>Daily QA items.</p>
     </a>
     <a class="home-card card-violet" href="/library/edit-mechanical-qa">
       <h2>Edit mechanical QA</h2>
-      <p>Configure Mechanical QA items for each machine.</p>
+      <p>Mechanical QA items.</p>
     </a>
     {% endif %}
   </div>
@@ -133,17 +136,17 @@
     {% if u %}
     <a class="home-card card-orange" href="/history">
       <h2>History</h2>
-      <p>History by Output and QA history</p>
+      <p>Output and QA history.</p>
     </a>
     <a class="home-card card-sky" href="/reports">
       <h2>Reports</h2>
-      <p>Dosimetry PDFs and QA reports (session + weekly Daily QA).</p>
+      <p>PDF reports by section.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_approvals') or u.has('approve') or u.role in ['developer','admin']) %}
     <a class="home-card card-lime" href="/approvals">
       <h2>Approvals</h2>
-      <p>Pending library and department changes.</p>
+      <p>Pending changes.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_department') or u.has('dept_edit') or u.role in ['developer','admin']) %}
@@ -155,7 +158,7 @@
     {% if u and (u.has('admin_panel') or u.has('user_manage') or u.role in ['developer','admin']) %}
     <a class="home-card card-rose" href="/users">
       <h2>Users</h2>
-      <p>Roles, section access and task rights.</p>
+      <p>Roles and access rights.</p>
     </a>
     {% endif %}
   </div>

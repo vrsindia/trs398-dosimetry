@@ -1,25 +1,43 @@
 {% extends "base.html" %}
 {% block title %}OAR constraints — DOSE pro{% endblock %}
 {% block content %}
+{% set metric_options = [
+  'Dmax',
+  'Dmean',
+  'D0.03cc',
+  'D0.1cc',
+  'D1cc',
+  'D2cc',
+  'D5cc',
+  'D10cc',
+  'PRV Dmax',
+  'V5 Gy',
+  'V10 Gy',
+  'V20 Gy',
+  'V30 Gy',
+  'V40 Gy',
+  'V50 Gy',
+  'V55 Gy',
+  'V60 Gy',
+  'V70 Gy',
+  'V50%',
+  'V100%',
+  'Mean dose',
+  'Other'
+] %}
 <div class="page-header">
   <h1>OAR constraints</h1>
   <p class="muted">
-    Organ-at-risk dose limits for radiotherapy planning.
-    Values are stored in <strong>Supabase</strong> only (no hardcoded library in the app).
-    Columns: <strong>conventional</strong> and <strong>1 / 2 / 3 / 5 fraction</strong> schedules (Gy).
-    Verify against local protocol (e.g. TG-101 / QUANTEC).
-    {% if can_edit %}<br><strong>Developer / admin:</strong> add, edit or delete rows below.{% endif %}
+    Organ-at-risk dose limits for planning. Stored in Supabase only.
+    Columns: conventional and 1 / 2 / 3 / 5 fraction schedules (Gy).
+    {% if can_edit %}<br>Developer / admin can add, edit or delete rows.{% endif %}
   </p>
 </div>
 
-{% if message %}
-<div class="alert alert-ok">{{ message }}</div>
-{% endif %}
-{% if error %}
-<div class="alert alert-error">{{ error }}</div>
-{% endif %}
+{% if message %}<div class="alert alert-ok">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
 {% if supabase_ok is defined and not supabase_ok %}
-<div class="alert alert-warning">Supabase is not configured. Constraints cannot be loaded or saved until SUPABASE_URL and SUPABASE_KEY are set.</div>
+<div class="alert alert-warning">Supabase is not configured. Set SUPABASE_URL and SUPABASE_KEY.</div>
 {% endif %}
 
 <div class="card result-card">
@@ -55,8 +73,7 @@
         <td class="muted small">{{ c.notes }}</td>
         {% if can_edit %}
         <td style="white-space:nowrap">
-          <button type="button" class="btn btn-secondary btn-sm"
-            onclick='startEdit({{ c|tojson }})'>Edit</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick='startEdit({{ c|tojson }})'>Edit</button>
           <form method="post" action="/nt-constraints/delete" style="display:inline"
                 onsubmit="return confirm('Delete this constraint?');">
             <input type="hidden" name="id" value="{{ c.id }}">
@@ -71,8 +88,8 @@
   </div>
   {% else %}
   <div class="empty-state">
-    <h3>No constraints in database</h3>
-    <p>Nothing is stored in the app code. Add rows below (developer/admin) or insert into the <code>oar_constraints</code> table in Supabase.</p>
+    <h3>No constraints yet</h3>
+    <p>Add rows below or insert into the <code>oar_constraints</code> table in Supabase.</p>
   </div>
   {% endif %}
 </div>
@@ -90,7 +107,11 @@
         <input type="text" name="endpoint" id="f-endpoint" placeholder="e.g. Myelopathy">
       </label>
       <label>Metric
-        <input type="text" name="metric" id="f-metric" value="Dmax" placeholder="Dmax / Mean / Vxx">
+        <select name="metric" id="f-metric" required>
+          {% for m in metric_options %}
+          <option value="{{ m }}" {% if m == 'Dmax' %}selected{% endif %}>{{ m }}</option>
+          {% endfor %}
+        </select>
       </label>
       <label>Notes
         <input type="text" name="notes" id="f-notes" placeholder="Protocol reference">
@@ -125,13 +146,27 @@
 
 <script>
 function val(v) { return (v === null || v === undefined) ? '' : v; }
+function setMetric(m) {
+  var sel = document.getElementById('f-metric');
+  if (!sel) return;
+  var found = false;
+  for (var i = 0; i < sel.options.length; i++) {
+    if (sel.options[i].value === m) { sel.selectedIndex = i; found = true; break; }
+  }
+  if (!found) {
+    // Legacy value not in list → select Other
+    for (var j = 0; j < sel.options.length; j++) {
+      if (sel.options[j].value === 'Other') { sel.selectedIndex = j; break; }
+    }
+  }
+}
 function startEdit(c) {
   document.getElementById('form-title').textContent = 'Edit constraint';
   document.getElementById('constraint-form').action = '/nt-constraints/edit';
   document.getElementById('f-id').value = c.id || '';
   document.getElementById('f-organ').value = c.organ || '';
   document.getElementById('f-endpoint').value = c.endpoint || '';
-  document.getElementById('f-metric').value = c.metric || 'Dmax';
+  setMetric(c.metric || 'Dmax');
   document.getElementById('f-notes').value = c.notes || '';
   document.getElementById('f-conv').value = val(c.conventional_gy);
   document.getElementById('f-fx1').value = val(c.fx1_gy);
@@ -149,7 +184,7 @@ function cancelEdit() {
   ['f-organ','f-endpoint','f-notes','f-conv','f-fx1','f-fx2','f-fx3','f-fx5'].forEach(function(id){
     document.getElementById(id).value = '';
   });
-  document.getElementById('f-metric').value = 'Dmax';
+  setMetric('Dmax');
   document.getElementById('form-submit').textContent = 'Add constraint';
   document.getElementById('form-cancel').style.display = 'none';
 }

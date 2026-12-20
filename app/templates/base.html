@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
+  <meta name="description" content="DOSE pro — clinical radiotherapy dosimetry">
   <title>{% block title %}DOSE pro{% endblock %}</title>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/theme.js"></script>
@@ -11,7 +12,10 @@
 </head>
 <body>
   <nav class="topnav" role="navigation" aria-label="Main">
-    <a class="nav-brand brand-title" href="/">DOSE pro</a>
+    <a class="nav-brand" href="/" aria-label="DOSE pro home">
+      <span class="logo-mark" aria-hidden="true"></span>
+      <span class="logo-word"><span class="logo-dose">DOSE</span><span class="logo-pro">pro</span></span>
+    </a>
     <div class="nav-links">
       <a href="/" class="nav-btn">Home</a>
       <a href="/dashboard" class="nav-btn nav-btn-ghost">Work today</a>
@@ -31,8 +35,8 @@
   <footer class="app-footer">
     <div class="footer-inner">
       <div class="footer-brand">
-        <strong class="brand-title footer-title">DOSE pro</strong>
-        <span class="muted small">Clinical dosimetry solution · v1.7</span>
+        <span class="logo-word footer-logo"><span class="logo-dose">DOSE</span><span class="logo-pro">pro</span></span>
+        <span class="muted small">Clinical dosimetry · v1.8</span>
       </div>
       <div class="footer-dev muted small">
         {% if current_user %}
@@ -42,8 +46,8 @@
         {% endif %}
       </div>
       <div class="footer-meta muted small" style="width:100%;text-align:center;margin-top:0.35rem">
-        <strong>DOSE pro</strong> developed under project <strong>"GARUDA"</strong>
-        by <strong>VRS DOSIMETRY SOLUTIONS</strong>
+        Developed under project <strong>GARUDA</strong>
+        by <strong>VRS Dosimetry Solutions</strong>
         · <a href="/system-health">System health</a>
         · <a href="/trends">Trends</a>
       </div>
