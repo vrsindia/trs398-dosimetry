@@ -105,7 +105,6 @@ def _install_extras(app, templates=None):
         install_dept(app, templates)
     except Exception as e:
         print("force_utils: boot_department:", e)
-    # Session corrections — last among force_utils extras
     try:
         from app.main import templates as tpl
         templates = templates or tpl
@@ -113,6 +112,15 @@ def _install_extras(app, templates=None):
         install_corr(app, templates)
     except Exception as e:
         print("force_utils: corrections_fix:", e)
+    # Unified Brachytherapy hub (after QA routes registered)
+    try:
+        from app.main import templates as tpl
+        templates = templates or tpl
+        from app.brachy_merge import install as install_brachy_merge
+        install_brachy_merge(app, templates)
+        print("force_utils: brachy_merge OK")
+    except Exception as e:
+        print("force_utils: brachy_merge:", e)
 
 
 register_force_utils = _load()
