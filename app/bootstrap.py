@@ -77,6 +77,13 @@ except Exception as e:
     traceback.print_exc()
 
 try:
+    from app.boot_detectors import install as install_detectors
+    install_detectors(app, templates)
+    print("detectors_routes OK")
+except Exception as e:
+    print("detectors_routes:", e)
+
+try:
     from app.session_routes import install as install_session_routes
     install_session_routes(app, templates)
     print("session_routes OK")
@@ -185,6 +192,12 @@ def _startup_rebind():
         print("fix_oar startup OK")
     except Exception as e:
         print("fix_oar startup:", e)
+    try:
+        from app.boot_detectors import install as install_detectors
+        install_detectors(app, templates)
+        print("detectors startup OK")
+    except Exception as e:
+        print("detectors startup:", e)
     try:
         from app.session_routes import install as install_session_routes
         install_session_routes(app, templates)

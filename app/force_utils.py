@@ -56,6 +56,11 @@ def _install_extras(app, templates=None):
     except Exception as e:
         print("force_utils: repo_machine_patch:", e)
     try:
+        from app.repo_detector_patch import install as install_repo_d
+        install_repo_d()
+    except Exception as e:
+        print("force_utils: repo_detector_patch:", e)
+    try:
         from app.audit_hooks import install as install_audit
         install_audit()
     except Exception as e:
@@ -92,6 +97,12 @@ def _install_extras(app, templates=None):
         install_machines(app, templates)
     except Exception as e:
         print("force_utils: boot_machines:", e)
+    try:
+        from app.boot_detectors import install as install_det
+        install_det(app, templates)
+        print("force_utils: boot_detectors OK")
+    except Exception as e:
+        print("force_utils: boot_detectors:", e)
     try:
         from app.main import templates as tpl
         templates = templates or tpl
