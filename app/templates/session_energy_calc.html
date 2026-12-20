@@ -1,129 +1,122 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ beam.nominal_energy }} Output – DOSE pro</title>
-    <link rel="stylesheet" href="/static/style.css">
-</head>
-<body>
-<header class="topbar">
-    <div class="topbar-inner">
-        <strong>{{ linac.name }} · Output</strong>
-        <nav>
-            <a href="/session/{{ session.id }}/energies">Energies</a>
-            <a href="/">Home</a>
-            <a href="/logout">Logout</a>
-        </nav>
-    </div>
-</header>
-<main class="container" style="max-width:720px;margin:1.5rem auto;padding:0 1rem">
-    <div class="card form-card">
-        <h1 style="margin-top:0">{{ beam.nominal_energy }} — output measurement</h1>
-        <p class="muted">
-            {{ linac.name }}
-            {% if linac.category is defined and linac.category == 'mr_linac' %}
-            <span class="badge">MR Linac</span>
-            {% endif %}
-            · PDD {{ "%.3f"|format(beam.pdd) }} · k<sub>Q,Q0</sub> {{ "%.4f"|format(beam.k_Q) }}
-            · Nominal {{ "%.3f"|format(beam.nominal_output_cGy_MU) }} cGy/MU
-        </p>
-
-        {% set is_mr = (linac.category is defined and linac.category == 'mr_linac') or (session.k_B is defined and session.k_B != 1.0) %}
-        <div class="note" style="margin:0.75rem 0;padding:0.75rem;border:1px solid var(--border);border-radius:8px;background:var(--surface-2)">
-            {% if is_mr or (session.k_B is defined) %}
-            <strong>MR Linac formula</strong><br>
-            Output = MR × N<sub>D,w,Q0</sub> × k<sub>TP</sub> × k<sub>Q,Q0</sub> × k<sub>pol</sub> × k<sub>sat</sub> × k<sub>magnetic</sub>
-            {% else %}
-            <strong>Formula (TRS-398)</strong><br>
-            Output = MR × N<sub>D,w,Q0</sub> × k<sub>TP</sub> × k<sub>Q,Q0</sub> × k<sub>pol</sub> × k<sub>sat</sub>
-            {% endif %}
-            <div class="muted small" style="margin-top:0.35rem">
-                Session factors:
-                k<sub>TP</sub>={{ "%.4f"|format(session.corrections.k_TP) }},
-                k<sub>pol</sub>={{ "%.4f"|format(session.corrections.k_pol) }},
-                k<sub>sat</sub>={{ "%.4f"|format(session.corrections.k_s) }}
-                {% if session.k_B is defined %}
-                , k<sub>magnetic</sub>={{ "%.4f"|format(session.k_B) }}
-                {% endif %}
-            </div>
-        </div>
-
-        <form method="post" action="/session/{{ session.id }}/energy/{{ beam.id }}">
-            <label>Meter reading MR (nC)
-                <input type="number" step="any" name="raw_charge_nC" required placeholder="Chamber + electrometer reading">
-            </label>
-            <label>Monitor units (MU)
-                <input type="number" step="any" name="mu" value="100" required>
-            </label>
-            <input type="hidden" name="N_Dw" value="{{ detector.calibration_factor if detector else '0.04521' }}">
-            <input type="hidden" name="k_Q" value="{{ beam.k_Q }}">
-            <input type="hidden" name="nominal_output" value="{{ beam.nominal_output_cGy_MU }}">
-            <input type="hidden" name="append_reading" value="0">
-            <button type="submit" class="btn btn-primary" style="margin-top:1rem;width:100%">
-                Calculate Output for {{ beam.nominal_energy }}
-            </button>
-        </form>
-    </div>
-
-    {% if result %}
-    <div class="card result-card" style="margin-top:1.25rem">
-        <h2 style="margin-top:0">Result</h2>
-        <div class="dose" style="font-size:1.75rem;font-weight:700">
-            {{ "%.3f"|format(result.output_cGy_MU) }} <span class="muted" style="font-size:1rem">cGy/MU</span>
-        </div>
-        <p class="muted small">{{ result.formula if result.formula is defined else '' }}</p>
-        {% if result.n_readings is defined and result.n_readings > 1 %}
-        <p class="note">Averaged from {{ result.n_readings }} readings · Mean MR = {{ "%.4f"|format(result.avg_charge) }} nC</p>
-        {% endif %}
-
-        <table class="data-table" style="margin-top:1rem;width:100%">
-            <tr><th>MR (mean nC)</th><td>{{ "%.4f"|format(result.avg_charge if result.avg_charge is defined else result.MR) }}</td></tr>
-            <tr><th>N<sub>D,w,Q0</sub></th><td>{{ result.N_Dw }}</td></tr>
-            <tr><th>k<sub>TP</sub></th><td>{{ "%.6f"|format(result.k_TP) if result.k_TP is defined else '—' }}</td></tr>
-            <tr><th>k<sub>Q,Q0</sub></th><td>{{ result.k_Q }}</td></tr>
-            <tr><th>k<sub>pol</sub></th><td>{{ "%.6f"|format(result.k_pol) if result.k_pol is defined else '—' }}</td></tr>
-            <tr><th>k<sub>sat</sub></th><td>{{ "%.6f"|format(result.k_sat) if result.k_sat is defined else (result.k_s if result.k_s is defined else '—') }}</td></tr>
-            <tr><th>k<sub>magnetic</sub></th><td>{{ "%.6f"|format(result.k_magnetic) if result.k_magnetic is defined else (result.k_B if result.k_B is defined else '1.000') }}</td></tr>
-            <tr><th>D<sub>w</sub> (Gy)</th><td>{{ "%.6f"|format(result.dose_Gy) }}</td></tr>
-            <tr><th>MU</th><td>{{ result.mu }}</td></tr>
-        </table>
-
-        <div class="grid grid-2" style="margin-top:1.2rem;display:grid;grid-template-columns:1fr 1fr;gap:1rem">
-            <form method="post" action="/session/{{ session.id }}/energy/{{ beam.id }}">
-                <input type="hidden" name="raw_charge_nC" value="{{ result.last_charge }}">
-                <input type="hidden" name="mu" value="{{ result.mu }}">
-                <input type="hidden" name="N_Dw" value="{{ result.N_Dw }}">
-                <input type="hidden" name="k_Q" value="{{ result.k_Q }}">
-                <input type="hidden" name="nominal_output" value="{{ nominal_output }}">
-                <input type="hidden" name="append_reading" value="1">
-                <label>Repeat — new meter reading (nC)</label>
-                <input type="number" step="any" name="repeat_charge_nC" required placeholder="New reading">
-                <button type="submit" class="btn btn-secondary" style="margin-top:0.6rem;width:100%">Repeat (average)</button>
-            </form>
-            <form method="post" action="/session/{{ session.id }}/energy/{{ beam.id }}/save">
-                <input type="hidden" name="measured_output" value="{{ result.output_cGy_MU }}">
-                <input type="hidden" name="nominal_output" value="{{ nominal_output }}">
-                <input type="hidden" name="avg_charge" value="{{ result.avg_charge }}">
-                <input type="hidden" name="readings_json" value="{{ result.readings_json }}">
-                <input type="hidden" name="mu" value="{{ result.mu }}">
-                {% if current_user and current_user.has('tune') %}
-                <label>Tune to (cGy/MU) optional</label>
-                <input type="number" step="any" name="tuned_output">
-                {% endif %}
-                <label>Physicist</label>
-                <input type="text" name="physicist" value="{{ current_user.full_name if current_user else '' }}">
-                <label>Notes</label>
-                <input type="text" name="notes">
-                <button type="submit" class="btn btn-primary" style="margin-top:0.6rem;width:100%">Save measurement for report</button>
-            </form>
-        </div>
-
-        <div style="margin-top:1.5rem">
-            <a class="btn btn-secondary" href="/session/{{ session.id }}/energies">← Back to energies list</a>
-        </div>
-    </div>
+{% extends "base.html" %}
+{% block title %}{{ beam.nominal_energy }} Output — DOSE pro{% endblock %}
+{% block content %}
+<div class="page-header">
+  <p class="step">Output measurement</p>
+  <h1>{{ beam.nominal_energy }}</h1>
+  <p class="muted">
+    {{ linac.name if linac else '' }}
+    {% if linac and linac.category is defined and linac.category == 'mr_linac' %}
+    <span class="badge">MR Linac</span>
     {% endif %}
-</main>
-</body>
-</html>
+    · PDD {{ "%.3f"|format(beam.pdd) }}
+    · k<sub>Q,Q0</sub> {{ "%.4f"|format(beam.k_Q) }}
+    · Nominal {{ "%.3f"|format(beam.nominal_output_cGy_MU) }} cGy/MU
+  </p>
+</div>
+
+{% set is_mr = (linac and linac.category is defined and linac.category == 'mr_linac') or (session.k_B is defined and session.k_B != 1.0) %}
+<div class="alert" style="border-left:4px solid var(--primary)">
+  {% if is_mr %}
+  <strong>MR Linac formula</strong><br>
+  Output = MR × N<sub>D,w,Q0</sub> × k<sub>TP</sub> × k<sub>Q,Q0</sub> × k<sub>pol</sub> × k<sub>sat</sub> × k<sub>magnetic</sub>
+  {% else %}
+  <strong>Formula (TRS-398)</strong><br>
+  Output = MR × N<sub>D,w,Q0</sub> × k<sub>TP</sub> × k<sub>Q,Q0</sub> × k<sub>pol</sub> × k<sub>sat</sub>
+  {% endif %}
+  <div class="muted small" style="margin-top:0.35rem">
+    Session:
+    k<sub>TP</sub>={{ "%.4f"|format(session.corrections.k_TP) }},
+    k<sub>pol</sub>={{ "%.4f"|format(session.corrections.k_pol) }},
+    k<sub>sat</sub>={{ "%.4f"|format(session.corrections.k_s) }}
+    {% if session.k_B is defined %}, k<sub>magnetic</sub>={{ "%.4f"|format(session.k_B) }}{% endif %}
+  </div>
+</div>
+
+{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+
+<div class="card form-card">
+  <form method="post" action="/session/{{ session.id }}/energy/{{ beam.id }}">
+    <label>Meter reading MR (nC)
+      <input type="number" step="any" name="raw_charge_nC" required placeholder="Chamber + electrometer reading">
+    </label>
+    <label>Monitor units (MU)
+      <input type="number" step="any" name="mu" value="100" required>
+    </label>
+    <input type="hidden" name="N_Dw" value="{{ detector.calibration_factor if detector else '0.04521' }}">
+    <input type="hidden" name="k_Q" value="{{ beam.k_Q }}">
+    <input type="hidden" name="nominal_output" value="{{ beam.nominal_output_cGy_MU }}">
+    <input type="hidden" name="append_reading" value="0">
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Calculate output</button>
+      <a class="btn btn-secondary" href="/session/{{ session.id }}/energies">Energies list</a>
+    </div>
+  </form>
+</div>
+
+{% if result %}
+<div class="card result-card">
+  <h2 style="margin-top:0">Result</h2>
+  {% set out = result.output_cGy_MU if result.output_cGy_MU is defined else result['output_cGy_MU'] %}
+  <div class="dose">{{ "%.3f"|format(out) }} <span class="muted" style="font-size:1rem">cGy/MU</span></div>
+  {% if result.formula is defined %}<p class="muted small">{{ result.formula }}</p>{% endif %}
+  {% if result.n_readings is defined and result.n_readings > 1 %}
+  <p class="note">Averaged from {{ result.n_readings }} readings · Mean MR = {{ "%.4f"|format(result.avg_charge) }} nC</p>
+  {% endif %}
+  {% if status %}
+  <p style="margin-top:0.5rem">
+    Tolerance status:
+    {% if status == 'pass' or status == 'ok' %}<span class="status-pass">Pass</span>
+    {% elif status == 'borderline' or status == 'warning' %}<span class="status-warning">Borderline</span>
+    {% else %}<span class="status-fail">{{ status }}</span>{% endif %}
+  </p>
+  {% endif %}
+
+  <table class="data-table" style="margin-top:1rem">
+    <tr><th>MR (mean nC)</th><td>{{ "%.4f"|format(result.avg_charge if result.avg_charge is defined else result.MR) }}</td></tr>
+    <tr><th>N<sub>D,w,Q0</sub></th><td>{{ result.N_Dw }}</td></tr>
+    <tr><th>k<sub>TP</sub></th><td>{{ "%.6f"|format(result.k_TP) if result.k_TP is defined else '—' }}</td></tr>
+    <tr><th>k<sub>Q,Q0</sub></th><td>{{ result.k_Q }}</td></tr>
+    <tr><th>k<sub>pol</sub></th><td>{{ "%.6f"|format(result.k_pol) if result.k_pol is defined else '—' }}</td></tr>
+    <tr><th>k<sub>sat</sub></th><td>{{ "%.6f"|format(result.k_sat) if result.k_sat is defined else (result.k_s if result.k_s is defined else '—') }}</td></tr>
+    <tr><th>k<sub>magnetic</sub></th><td>{{ "%.6f"|format(result.k_magnetic) if result.k_magnetic is defined else (result.k_B if result.k_B is defined else '1.000') }}</td></tr>
+    <tr><th>D<sub>w</sub> (Gy)</th><td>{{ "%.6f"|format(result.dose_Gy) }}</td></tr>
+    <tr><th>MU</th><td>{{ result.mu }}</td></tr>
+  </table>
+
+  <div class="grid-2" style="margin-top:1.25rem">
+    <form method="post" action="/session/{{ session.id }}/energy/{{ beam.id }}">
+      <input type="hidden" name="raw_charge_nC" value="{{ result.last_charge }}">
+      <input type="hidden" name="mu" value="{{ result.mu }}">
+      <input type="hidden" name="N_Dw" value="{{ result.N_Dw }}">
+      <input type="hidden" name="k_Q" value="{{ result.k_Q }}">
+      <input type="hidden" name="nominal_output" value="{{ nominal_output }}">
+      <input type="hidden" name="append_reading" value="1">
+      <label>Repeat — new meter reading (nC)
+        <input type="number" step="any" name="repeat_charge_nC" required placeholder="New reading">
+      </label>
+      <button type="submit" class="btn btn-secondary" style="margin-top:0.5rem;width:100%">Repeat (average)</button>
+    </form>
+    <form method="post" action="/session/{{ session.id }}/energy/{{ beam.id }}/save">
+      <input type="hidden" name="measured_output" value="{{ out }}">
+      <input type="hidden" name="nominal_output" value="{{ nominal_output }}">
+      <input type="hidden" name="avg_charge" value="{{ result.avg_charge }}">
+      <input type="hidden" name="readings_json" value="{{ result.readings_json }}">
+      <input type="hidden" name="mu" value="{{ result.mu }}">
+      {% if current_user and current_user.has('tune') %}
+      <label>Tune to (cGy/MU) optional
+        <input type="number" step="any" name="tuned_output">
+      </label>
+      {% endif %}
+      <label>Physicist
+        <input type="text" name="physicist" value="{{ current_user.full_name if current_user else '' }}">
+      </label>
+      <label>Notes
+        <input type="text" name="notes">
+      </label>
+      <button type="submit" class="btn btn-primary" style="margin-top:0.5rem;width:100%">Save for report</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,67 +1,52 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Energies – Session</title>
-    <link rel="stylesheet" href="/static/style.css">
-</head>
-<body>
-    <header>
-        <strong>{{ linac.name }} · {{ session.modality|capitalize }}</strong>
-        <div>
-            <a href="/session/{{ session.id }}/corrections">← Back</a>
-            &nbsp; <a href="/">Home</a>
-        </div>
-    </header>
-    <main>
-        <div class="card">
-            <div class="step">Output per energy</div>
-            <h1>Energies</h1>
-            <p style="color:var(--text-muted); font-size:0.9rem;">
-                Shared: k<sub>TP</sub>={{ "%.4f"|format(session.corrections.k_TP) }} ·
-                k<sub>pol</sub>={{ "%.4f"|format(session.corrections.k_pol) }} ·
-                k<sub>s</sub>={{ "%.4f"|format(session.corrections.k_s) }}
-                {% if detector %}
-                · Detector: {{ detector.name }} (N<sub>D,w</sub>={{ "%.5f"|format(detector.calibration_factor) }})
-                {% endif %}
-            </p>
+{% extends "base.html" %}
+{% block title %}Energies — DOSE pro{% endblock %}
+{% block content %}
+<div class="page-header">
+  <p class="step">Output per energy</p>
+  <h1>{{ linac.name if linac else 'Linac' }} · {{ session.modality|capitalize }}</h1>
+  <p class="muted">
+    Shared factors:
+    k<sub>TP</sub>={{ "%.4f"|format(session.corrections.k_TP) }} ·
+    k<sub>pol</sub>={{ "%.4f"|format(session.corrections.k_pol) }} ·
+    k<sub>sat</sub>={{ "%.4f"|format(session.corrections.k_s) }}
+    {% if session.k_B is defined and session.k_B != 1.0 %}
+    · k<sub>magnetic</sub>={{ "%.4f"|format(session.k_B) }}
+    {% endif %}
+  </p>
+</div>
 
-            {% if beams %}
-            <table>
-                <tr>
-                    <th>Energy</th><th>Depth</th><th>PDD</th><th>k_Q</th><th>Nominal</th>
-                    {% if session.modality == 'photon' %}<th>TPR<sub>20,10</sub></th>{% endif %}
-                    <th>Status</th><th></th>
-                </tr>
-                {% for b in beams %}
-                <tr>
-                    <td><strong>{{ b.nominal_energy }}</strong></td>
-                    <td>{{ b.measurement_depth_cm }} cm</td>
-                    <td>{{ "%.3f"|format(b.pdd) }}</td>
-                    <td>{{ "%.4f"|format(b.k_Q) }}</td>
-                    <td>{{ "%.3f"|format(b.nominal_output_cGy_MU) }}</td>
-                    {% if session.modality == 'photon' %}
-                    <td>
-                        {% if b.id in session.beam_quality_index %}
-                        {{ "%.4f"|format(session.beam_quality_index[b.id]) }}
-                        {% else %}<span style="color:var(--text-muted);">—</span>{% endif %}
-                    </td>
-                    {% endif %}
-                    <td>{% if b.nominal_energy in session.completed_energies %}<span class="status-pass">Done</span>{% else %}Pending{% endif %}</td>
-                    <td style="white-space:nowrap;">
-                        {% if session.modality == 'photon' %}
-                        <a class="btn btn-sm btn-outline" href="/session/{{ session.id }}/beam/{{ b.id }}/quality">TPR</a>
-                        {% endif %}
-                        <a class="btn btn-sm" href="/session/{{ session.id }}/energy/{{ b.id }}">Measure</a>
-                    </td>
-                </tr>
-                {% endfor %}
-            </table>
-            {% else %}
-            <p style="color:var(--text-muted);">No beams. <a href="/linacs">Add beams</a>.</p>
-            {% endif %}
-        </div>
-    </main>
-</body>
-</html>
+{% if request and request.query_params.get('msg') %}
+<div class="alert alert-ok">{{ request.query_params.get('msg') }}</div>
+{% endif %}
+
+<div class="card">
+  <h2 style="margin-top:0">Select energy</h2>
+  {% if beams and beams|length > 0 %}
+  <div class="home-grid" style="margin-top:0.75rem">
+    {% for b in beams %}
+    <a class="home-card card-blue" href="/session/{{ session.id }}/energy/{{ b.id }}">
+      <h2>{{ b.nominal_energy }}</h2>
+      <p>
+        k<sub>Q</sub> {{ "%.4f"|format(b.k_Q) }}
+        · Nominal {{ "%.3f"|format(b.nominal_output_cGy_MU) }} cGy/MU
+        {% if b.nominal_energy in session.completed_energies %}
+        · <span class="status-pass">Done</span>
+        {% endif %}
+      </p>
+    </a>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <h3>No beams found</h3>
+    <p>Add photon energies for this machine in the Machines library.</p>
+    <a href="/linacs" class="btn btn-secondary">Open Machines</a>
+  </div>
+  {% endif %}
+</div>
+
+<div class="form-actions">
+  <a class="btn btn-secondary" href="/session/{{ session.id }}/corrections">← Corrections</a>
+  <a class="btn btn-secondary" href="/linac">Machines</a>
+</div>
+{% endblock %}

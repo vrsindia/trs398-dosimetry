@@ -1,68 +1,55 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Correction factors – DOSE pro</title>
-    <link rel="stylesheet" href="/static/style.css">
-</head>
-<body>
-<header class="topbar">
-    <div class="topbar-inner">
-        <strong>Session corrections</strong>
-        <nav>
-            <a href="/">Home</a>
-            <a href="/logout">Logout</a>
-        </nav>
+{% extends "base.html" %}
+{% block title %}Correction factors — DOSE pro{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Correction factors</h1>
+  <p class="muted">
+    k<sub>TP</sub>, k<sub>pol</sub>, k<sub>sat</sub>
+    {% if is_mr %} and magnetic field factor k<sub>magnetic</sub>{% endif %}
+    for this measurement session.
+  </p>
+</div>
+
+{% if is_mr %}
+<div class="alert" style="border-left:4px solid var(--primary)">
+  <strong>MR Linac formula</strong><br>
+  Output = MR × N<sub>D,w,Q0</sub> × k<sub>TP</sub> × k<sub>Q,Q0</sub> × k<sub>pol</sub> × k<sub>sat</sub> × k<sub>magnetic</sub>
+</div>
+{% endif %}
+
+<div class="card form-card">
+  <form method="post" action="/session/{{ session.id }}/corrections">
+    <div class="grid-2">
+      <label>Temperature (°C)
+        <input type="number" step="any" name="temperature_C" value="20" required>
+      </label>
+      <label>Pressure (hPa)
+        <input type="number" step="any" name="pressure_hPa" value="1013.25" required>
+      </label>
     </div>
-</header>
-<main class="container" style="max-width:640px;margin:1.5rem auto;padding:0 1rem">
-    <div class="card form-card">
-        <h1 style="margin-top:0">Correction factors</h1>
-        <p class="muted">
-            k<sub>TP</sub>, k<sub>pol</sub>, k<sub>sat</sub>
-            {% if is_mr %} and magnetic field factor k<sub>magnetic</sub>{% endif %}
-            for this measurement session.
-        </p>
+    <label>k<sub>pol</sub> (polarity)
+      <input type="number" step="any" name="k_pol" value="1.000" required>
+    </label>
+    <label>k<sub>sat</sub> (ion recombination / saturation)
+      <input type="number" step="any" name="k_s" value="1.000" required>
+    </label>
 
-        {% if is_mr %}
-        <div class="note" style="margin-bottom:1rem;padding:0.75rem;border:1px solid var(--border);border-radius:8px">
-            <strong>MR Linac formula</strong><br>
-            Output = MR × N<sub>D,w,Q0</sub> × k<sub>TP</sub> × k<sub>Q,Q0</sub> × k<sub>pol</sub> × k<sub>sat</sub> × k<sub>magnetic</sub>
-        </div>
-        {% endif %}
-
-        <form method="post" action="/session/{{ session.id }}/corrections">
-            <div class="grid-2" style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">
-                <label>Temperature (°C)
-                    <input type="number" step="any" name="temperature_C" value="20" required>
-                </label>
-                <label>Pressure (hPa)
-                    <input type="number" step="any" name="pressure_hPa" value="1013.25" required>
-                </label>
-            </div>
-            <label>k<sub>pol</sub> (polarity)
-                <input type="number" step="any" name="k_pol" value="1.000" required>
-            </label>
-            <label>k<sub>sat</sub> (ion recombination / saturation)
-                <input type="number" step="any" name="k_s" value="1.000" required>
-            </label>
-
-            {% if is_mr %}
-            <div style="margin-top:1rem;padding-top:0.75rem;border-top:1px solid var(--border)">
-                <h3 style="font-size:1rem;margin:0 0 0.5rem">MR magnetic field correction</h3>
-                <p class="note muted small">Chamber-specific magnetic correction k<sub>magnetic</sub> (also called k<sub>B</sub> / k<sub>Q,B</sub>) for the MR field.</p>
-                <label>k<sub>magnetic</sub>
-                    <input type="number" step="any" name="k_B" value="1.000" required>
-                </label>
-            </div>
-            {% else %}
-            <input type="hidden" name="k_B" value="1.0">
-            {% endif %}
-
-            <button type="submit" class="btn btn-primary" style="margin-top:1rem;width:100%">Save corrections &amp; continue</button>
-        </form>
+    {% if is_mr %}
+    <div style="margin-top:1rem;padding-top:0.85rem;border-top:1px solid var(--border)">
+      <h2 style="font-size:1rem;margin:0 0 0.5rem">MR magnetic field correction</h2>
+      <p class="muted small">Chamber-specific k<sub>magnetic</sub> (k<sub>B</sub> / k<sub>Q,B</sub>) for the MR field.</p>
+      <label>k<sub>magnetic</sub>
+        <input type="number" step="any" name="k_B" value="1.000" required>
+      </label>
     </div>
-</main>
-</body>
-</html>
+    {% else %}
+    <input type="hidden" name="k_B" value="1.0">
+    {% endif %}
+
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Save corrections &amp; continue</button>
+      <a href="/" class="btn btn-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

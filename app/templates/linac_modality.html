@@ -1,41 +1,31 @@
-<!DOCTYPE html>
-<html lang="en" data-theme="dark">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ linac.name }} – Modality</title>
-    <link rel="stylesheet" href="/static/style.css">
-    <script src="/static/theme.js"></script>
-</head>
-<body>
-    <header>
-        <div class="header-nav">
-            <a class="nav-btn" href="javascript:history.back()">← Back</a>
-            <a class="nav-btn" href="/">Home</a>
-            <img src="/static/garuda.svg" alt="Garuda" width="28" height="28">
-            <strong>{{ linac.name }}</strong>
-        </div>
-        <div class="header-actions">
-            <button type="button" id="theme-toggle">Light theme</button>
-        </div>
-    </header>
-    <main>
-        <div class="card">
-            <div class="step">Step 2</div>
-            {% set cat = linac.category if linac.category is defined else 'ct_linac' %}
-            {% if cat == 'mr_linac' %}
-            <h1>MR Linac – Photon only</h1>
-            <p style="color:var(--text-muted);">MR-linac uses a single photon beam (e.g. 7 MV FFF). No electron energies. Magnetic field correction k<sub>B</sub> is applied with other factors. Not PDD-based.</p>
-            <a class="btn btn-block" href="/linac/{{ linac.id }}/photon" style="padding:1.2rem; margin-top:1rem;">Continue – Photon (7 MV FFF)</a>
-            {% else %}
-            <h1>Select Modality</h1>
-            <div class="grid grid-2" style="margin-top:1.2rem;">
-                <a class="btn btn-block" href="/linac/{{ linac.id }}/photon" style="padding:1.2rem;">Photon</a>
-                <a class="btn btn-block btn-success" href="/linac/{{ linac.id }}/electron" style="padding:1.2rem;">Electron</a>
-            </div>
-            {% endif %}
-        </div>
-    </main>
-    <footer>This project was developed by <strong>VRS DOSIMETRY SOLUTION</strong>, under the project <strong>GARUDA</strong>.</footer>
-</body>
-</html>
+{% extends "base.html" %}
+{% block title %}{{ linac.name }} — DOSE pro{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>{{ linac.name }}</h1>
+  <p class="muted">{{ linac.manufacturer }} {{ linac.model }} · Choose modality to start output measurement.</p>
+</div>
+
+{% set cat = linac.category if linac.category is defined else 'ct_linac' %}
+<div class="home-grid">
+  <a class="home-card card-blue" href="/linac/{{ linac.id }}/photon">
+    <h2>Photon</h2>
+    <p>TRS-398 high-energy photon beams{% if cat == 'mr_linac' %} with magnetic correction{% endif %}.</p>
+  </a>
+  {% if cat != 'mr_linac' %}
+  <a class="home-card card-teal" href="/linac/{{ linac.id }}/electron">
+    <h2>Electron</h2>
+    <p>TRS-398 electron beams (not available on MR Linac).</p>
+  </a>
+  {% else %}
+  <div class="home-card card-indigo" style="opacity:0.7;cursor:default">
+    <h2>Electron</h2>
+    <p>Not applicable for MR Linac.</p>
+  </div>
+  {% endif %}
+</div>
+
+<div class="form-actions" style="margin-top:1.25rem">
+  <a class="btn btn-secondary" href="/linac">← All machines</a>
+</div>
+{% endblock %}
