@@ -4,12 +4,10 @@ Extra utility calculators:
 - MU (photon / electron) simple estimates
 - Units converter
 - Isotope half-lives
-- OAR constraints library (conventional + 1/2/3/5 fraction)
+- OAR constraints library (load/save via Supabase only)
 """
 from __future__ import annotations
 from typing import Dict, List, Optional, Any
-from pathlib import Path
-import json
 import math
 
 ISOTOPES: Dict[str, dict] = {
@@ -62,80 +60,63 @@ def mu_photon_ssd(
     tmr_or_pdd: float = 1.0, sad_factor: float = 1.0, wedge: float = 1.0,
     tray: float = 1.0, other: float = 1.0,
 ) -> dict:
-    dose = float(dose_cgy)
-    out = float(output_cgy_mu)
-    product = out * sc * sp * tmr_or_pdd * sad_factor * wedge * tray * other
+    o = float(output_cgy_mu)
+    if o <= 0:
+        raise ValueError("Output must be positive.")
+    product = sc * sp * tmr_or_pdd * sad_factor * wedge * tray * other
     if product <= 0:
         raise ValueError("Product of factors must be positive.")
+    mu = float(dose_cgy) / (o * product)
     return {
-        "modality": "photon_ssd", "dose_cgy": dose, "output_cgy_mu": out,
-        "sc": sc, "sp": sp, "tmr_or_pdd": tmr_or_pdd, "sad_factor": sad_factor,
-        "wedge": wedge, "tray": tray, "other": other, "mu": dose / product,
-    }
-
-
-def mu_photon_sad(
-    dose_cgy: float, output_cgy_mu: float, sc: float = 1.0, sp: float = 1.0,
-    tmr: float = 1.0, inv_square: float = 1.0, wedge: float = 1.0,
-    tray: float = 1.0, other: float = 1.0,
-) -> dict:
-    product = output_cgy_mu * sc * sp * tmr * inv_square * wedge * tray * other
-    if product <= 0:
-        raise ValueError("Product of factors must be positive.")
-    return {
-        "modality": "photon_sad", "dose_cgy": dose_cgy, "output_cgy_mu": output_cgy_mu,
-        "sc": sc, "sp": sp, "tmr": tmr, "inv_square": inv_square,
-        "wedge": wedge, "tray": tray, "other": other, "mu": dose_cgy / product,
+        "dose_cgy": float(dose_cgy),
+        "output_cgy_mu": o,
+        "factors_product": product,
+        "mu": mu,
     }
 
 
 def mu_electron(
-    dose_cgy: float, output_cgy_mu: float, applicator_factor: float = 1.0,
-    cutout_factor: float = 1.0, ssdf: float = 1.0, other: float = 1.0,
+    dose_cgy: float, output_cgy_mu: float, cutout: float = 1.0,
+    insert: float = 1.0, other: float = 1.0,
 ) -> dict:
-    product = output_cgy_mu * applicator_factor * cutout_factor * ssdf * other
+    o = float(output_cgy_mu)
+    if o <= 0:
+        raise ValueError("Output must be positive.")
+    product = cutout * insert * other
     if product <= 0:
         raise ValueError("Product of factors must be positive.")
+    mu = float(dose_cgy) / (o * product)
     return {
-        "modality": "electron", "dose_cgy": dose_cgy, "output_cgy_mu": output_cgy_mu,
-        "applicator_factor": applicator_factor, "cutout_factor": cutout_factor,
-        "ssdf": ssdf, "other": other, "mu": dose_cgy / product,
+        "dose_cgy": float(dose_cgy),
+        "output_cgy_mu": o,
+        "factors_product": product,
+        "mu": mu,
     }
 
 
-_DOSE = {"Gy": 1.0, "cGy": 0.01, "mGy": 0.001, "rad": 0.01}
-_ACTIVITY = {"Bq": 1.0, "kBq": 1e3, "MBq": 1e6, "GBq": 1e9, "Ci": 3.7e10, "mCi": 3.7e7, "uCi": 3.7e4}
-_LENGTH = {"cm": 1.0, "mm": 0.1, "m": 100.0, "in": 2.54}
-_TIME = {"days": 1.0, "hours": 1.0 / 24.0, "min": 1.0 / 1440.0, "years": 365.25}
-
-
-def convert_units(value: float, from_unit: str, to_unit: str, category: str) -> dict:
-    tables = {"dose": _DOSE, "activity": _ACTIVITY, "length": _LENGTH, "time": _TIME}
-    cat = category.lower().strip()
-    if cat not in tables:
-        raise ValueError(f"Unknown category: {category}")
-    table = tables[cat]
-    lookup = {k.lower(): k for k in table}
-    fu, tu = from_unit.strip(), to_unit.strip()
-    if fu.lower() not in lookup or tu.lower() not in lookup:
-        raise ValueError(f"Unsupported unit for {category}: {from_unit} → {to_unit}")
-    fu, tu = lookup[fu.lower()], lookup[tu.lower()]
-    base = float(value) * table[fu]
-    result = base / table[tu]
-    return {"value": float(value), "from_unit": fu, "to_unit": tu, "category": cat, "result": result}
-
-
-UNIT_OPTIONS = {
-    "dose": list(_DOSE.keys()),
-    "activity": list(_ACTIVITY.keys()),
-    "length": list(_LENGTH.keys()),
-    "time": list(_TIME.keys()),
+UNIT_GROUPS = {
+    "dose": {"Gy": 1.0, "cGy": 0.01, "mGy": 0.001, "rad": 0.01},
+    "activity": {
+        "Bq": 1.0, "kBq": 1e3, "MBq": 1e6, "GBq": 1e9,
+        "Ci": 3.7e10, "mCi": 3.7e7, "uCi": 3.7e4,
+    },
+    "length": {"m": 1.0, "cm": 0.01, "mm": 0.001},
 }
 
-_DATA = Path(__file__).resolve().parent.parent / "data"
-_CONSTRAINTS_FILE = _DATA / "nt_constraints.json"
 
-# Fractionation scheme keys used in the OAR library
+def convert_unit(value: float, from_unit: str, to_unit: str, group: str) -> dict:
+    g = UNIT_GROUPS.get(group)
+    if not g:
+        raise ValueError("Unknown unit group")
+    if from_unit not in g or to_unit not in g:
+        raise ValueError("Unknown unit")
+    base = float(value) * g[from_unit]
+    out = base / g[to_unit]
+    return {"value": float(value), "from": from_unit, "to": to_unit, "result": out, "group": group}
+
+
+# ---------- OAR constraints (Supabase only) ----------
+
 FX_SCHEMES = (
     ("conventional_gy", "Conventional"),
     ("fx1_gy", "1 fraction"),
@@ -145,51 +126,6 @@ FX_SCHEMES = (
 )
 
 
-def _normalize_row(c: dict) -> dict:
-    """Migrate old {eqd2_gy} rows and ensure all fx keys exist."""
-    out = {
-        "organ": c.get("organ") or "",
-        "endpoint": c.get("endpoint") or "",
-        "metric": c.get("metric") or "Dmax",
-        "conventional_gy": c.get("conventional_gy"),
-        "fx1_gy": c.get("fx1_gy"),
-        "fx2_gy": c.get("fx2_gy"),
-        "fx3_gy": c.get("fx3_gy"),
-        "fx5_gy": c.get("fx5_gy"),
-        "notes": c.get("notes") or "",
-    }
-    # Legacy single EQD2 field → conventional
-    if out["conventional_gy"] is None and c.get("eqd2_gy") is not None:
-        try:
-            out["conventional_gy"] = float(c["eqd2_gy"])
-        except (TypeError, ValueError):
-            pass
-    return out
-
-
-def load_constraints() -> List[dict]:
-    _DATA.mkdir(parents=True, exist_ok=True)
-    if not _CONSTRAINTS_FILE.exists():
-        # Seed from packaged defaults if present; else empty
-        try:
-            raw = _CONSTRAINTS_FILE.read_text() if _CONSTRAINTS_FILE.exists() else ""
-        except Exception:
-            raw = ""
-        if not raw:
-            return []
-    try:
-        data = json.loads(_CONSTRAINTS_FILE.read_text())
-        return [_normalize_row(c) for c in data]
-    except Exception:
-        return []
-
-
-def save_constraints(rows: List[dict]) -> None:
-    _DATA.mkdir(parents=True, exist_ok=True)
-    cleaned = [_normalize_row(c) for c in rows]
-    _CONSTRAINTS_FILE.write_text(json.dumps(cleaned, indent=2))
-
-
 def _opt_float(v) -> Optional[float]:
     if v is None or v == "":
         return None
@@ -197,6 +133,26 @@ def _opt_float(v) -> Optional[float]:
         return float(v)
     except (TypeError, ValueError):
         return None
+
+
+def load_constraints() -> List[dict]:
+    """Load OAR constraints from Supabase only. No hardcoded clinical data."""
+    try:
+        from app.oar_store import list_constraints
+        return list_constraints()
+    except Exception as e:
+        print("load_constraints:", e)
+        return []
+
+
+def save_constraints(rows: List[dict]) -> None:
+    """Persist full list by upserting each row to Supabase."""
+    try:
+        from app.oar_store import replace_all
+        replace_all(rows or [])
+    except Exception as e:
+        print("save_constraints:", e)
+        raise
 
 
 def constraint_from_form(
@@ -209,15 +165,32 @@ def constraint_from_form(
     fx3_gy=None,
     fx5_gy=None,
     notes: str = "",
+    id: str = "",
 ) -> dict:
-    return _normalize_row({
-        "organ": organ,
-        "endpoint": endpoint,
-        "metric": metric,
-        "conventional_gy": _opt_float(conventional_gy),
-        "fx1_gy": _opt_float(fx1_gy),
-        "fx2_gy": _opt_float(fx2_gy),
-        "fx3_gy": _opt_float(fx3_gy),
-        "fx5_gy": _opt_float(fx5_gy),
-        "notes": notes,
-    })
+    try:
+        from app.oar_store import normalize_row
+        return normalize_row({
+            "id": id or "",
+            "organ": organ,
+            "endpoint": endpoint,
+            "metric": metric,
+            "conventional_gy": conventional_gy,
+            "fx1_gy": fx1_gy,
+            "fx2_gy": fx2_gy,
+            "fx3_gy": fx3_gy,
+            "fx5_gy": fx5_gy,
+            "notes": notes,
+        })
+    except Exception:
+        return {
+            "id": id or "",
+            "organ": organ or "",
+            "endpoint": endpoint or "",
+            "metric": metric or "Dmax",
+            "conventional_gy": _opt_float(conventional_gy),
+            "fx1_gy": _opt_float(fx1_gy),
+            "fx2_gy": _opt_float(fx2_gy),
+            "fx3_gy": _opt_float(fx3_gy),
+            "fx5_gy": _opt_float(fx5_gy),
+            "notes": notes or "",
+        }
