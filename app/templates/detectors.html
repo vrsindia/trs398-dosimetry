@@ -3,8 +3,14 @@
 {% block content %}
 <div class="page-header">
   <h1>Detector library</h1>
-  <p class="muted">Registered ionisation chambers and detectors for TRS-398 output calibration.</p>
+  <p class="muted">Ionisation chambers loaded from <strong>Supabase</strong> only. Assign each detector to one or more machines.</p>
 </div>
+
+{% if message %}<div class="alert alert-ok">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+{% if supabase_ok is defined and not supabase_ok %}
+<div class="alert alert-warning">Supabase is not configured.</div>
+{% endif %}
 
 <div class="card result-card">
   <h2 style="margin-top:0">Registered detectors</h2>
@@ -13,8 +19,14 @@
   <table class="data-table">
     <thead>
       <tr>
-        <th>Name</th><th>Type</th><th>Serial</th><th>Cal. factor</th>
-        <th>Cal. date</th><th>Lab</th><th>Next due</th><th>Actions</th>
+        <th>Name</th>
+        <th>Type</th>
+        <th>Serial</th>
+        <th>Cal. factor</th>
+        <th>Cal. date</th>
+        <th>Next due</th>
+        <th>Assigned machines</th>
+        {% if can_edit %}<th>Actions</th>{% endif %}
       </tr>
     </thead>
     <tbody>
@@ -25,32 +37,53 @@
         <td>{{ d.serial_number }}</td>
         <td>{{ "%.5f"|format(d.calibration_factor) }} {{ d.unit }}</td>
         <td>{{ d.calibration_date or "—" }}</td>
-        <td>{{ d.calibration_lab or "—" }}</td>
-        <td class="{% if d.is_overdue() %}status-fail{% endif %}">
-          {{ d.next_due_date or "—" }}{% if d.is_overdue() %} ⚠{% endif %}
+        <td>{{ d.next_due_date or "—" }}</td>
+        <td class="small">
+          {% if d.machine_ids %}
+            {% for mid in d.machine_ids %}
+              <span class="badge">{{ machine_names.get(mid, mid) }}</span>
+            {% endfor %}
+          {% else %}
+            <span class="muted">None</span>
+          {% endif %}
         </td>
+        {% if can_edit %}
         <td>
           <details>
-            <summary class="muted" style="cursor:pointer;color:var(--accent)">Edit</summary>
+            <summary class="muted" style="cursor:pointer;color:var(--accent)">Edit / assign</summary>
             <form method="post" action="/detectors/{{ d.id }}/edit" style="margin-top:0.75rem">
               <div class="grid-2">
                 <label>Name <input name="name" value="{{ d.name }}" required></label>
-                <label>Type <input name="detector_type" value="{{ d.detector_type }}" required></label>
-              </div>
-              <div class="grid-2">
-                <label>Serial <input name="serial_number" value="{{ d.serial_number }}" required></label>
+                <label>Type
+                  <select name="detector_type">
+                    {% for t in ['cylindrical','parallel-plate','well','diode','other'] %}
+                    <option value="{{ t }}" {% if d.detector_type == t %}selected{% endif %}>{{ t }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+                <label>Serial <input name="serial_number" value="{{ d.serial_number }}"></label>
                 <label>Cal. factor <input type="number" step="any" name="calibration_factor" value="{{ d.calibration_factor }}" required></label>
-              </div>
-              <div class="grid-2">
-                <label>Quality <input name="calibration_quality" value="{{ d.calibration_quality }}"></label>
                 <label>Unit <input name="unit" value="{{ d.unit }}"></label>
-              </div>
-              <div class="grid-2">
+                <label>Quality <input name="calibration_quality" value="{{ d.calibration_quality }}"></label>
                 <label>Cal. date <input type="date" name="calibration_date" value="{{ d.calibration_date or '' }}"></label>
+                <label>Lab <input name="calibration_lab" value="{{ d.calibration_lab or '' }}"></label>
                 <label>Next due <input type="date" name="next_due_date" value="{{ d.next_due_date or '' }}"></label>
+                <label>Notes <input name="notes" value="{{ d.notes or '' }}"></label>
               </div>
-              <label>Lab <input name="calibration_lab" value="{{ d.calibration_lab or '' }}"></label>
-              <label>Notes <input name="notes" value="{{ d.notes }}"></label>
+              <fieldset style="margin-top:0.75rem">
+                <legend>Assign to machines</legend>
+                <div class="home-grid" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr))">
+                  {% for m in machines %}
+                  <label style="display:flex;align-items:center;gap:0.4rem;margin:0">
+                    <input type="checkbox" name="machine_ids" value="{{ m.id }}"
+                      {% if m.id in d.machine_ids %}checked{% endif %} style="width:auto;margin:0">
+                    <span class="small">{{ m.name }}</span>
+                  </label>
+                  {% else %}
+                  <p class="muted small">No machines in library yet.</p>
+                  {% endfor %}
+                </div>
+              </fieldset>
               <div class="form-actions">
                 <button type="submit" class="btn btn-primary btn-sm">Save</button>
               </div>
@@ -61,48 +94,61 @@
             </form>
           </details>
         </td>
+        {% endif %}
       </tr>
       {% endfor %}
     </tbody>
   </table>
   </div>
   {% else %}
-  <p class="muted">No detectors registered yet.</p>
+  <div class="empty-state">
+    <h3>No detectors in Supabase</h3>
+    <p>Add a detector below. Run <code>app/supabase_detectors.sql</code> if the tables are missing.</p>
+  </div>
   {% endif %}
 </div>
 
+{% if can_edit %}
 <div class="card form-card">
-  <h2 style="margin-top:0">Add new detector</h2>
+  <h2 style="margin-top:0">Add detector</h2>
   <form method="post" action="/detectors/add">
     <div class="grid-2">
-      <label>Name * <input name="name" required placeholder="PTW Farmer 30013"></label>
-      <label>Type *
+      <label>Name <input name="name" required placeholder="e.g. Farmer 0.6 cc"></label>
+      <label>Type
         <select name="detector_type" required>
-          <option>Cylindrical (Farmer)</option>
-          <option>Parallel-plate</option>
-          <option>Well chamber</option>
-          <option>Diode</option>
-          <option>Other</option>
+          <option value="cylindrical">cylindrical</option>
+          <option value="parallel-plate">parallel-plate</option>
+          <option value="well">well</option>
+          <option value="diode">diode</option>
+          <option value="other">other</option>
         </select>
       </label>
-    </div>
-    <div class="grid-2">
-      <label>Serial number * <input name="serial_number" required></label>
-      <label>Calibration factor * <input type="number" step="any" name="calibration_factor" required></label>
-    </div>
-    <div class="grid-2">
-      <label>Calibration quality <input name="calibration_quality" value="Co-60"></label>
+      <label>Serial <input name="serial_number" placeholder="S/N"></label>
+      <label>Cal. factor (N<sub>D,w</sub>) <input type="number" step="any" name="calibration_factor" value="0.045" required></label>
       <label>Unit <input name="unit" value="Gy/nC"></label>
+      <label>Quality <input name="calibration_quality" value="Co-60"></label>
+      <label>Cal. date <input type="date" name="calibration_date"></label>
+      <label>Lab <input name="calibration_lab"></label>
+      <label>Next due <input type="date" name="next_due_date"></label>
+      <label>Notes <input name="notes"></label>
     </div>
-    <div class="grid-2">
-      <label>Calibration date <input type="date" name="calibration_date"></label>
-      <label>Next due date <input type="date" name="next_due_date"></label>
-    </div>
-    <label>Calibration lab <input name="calibration_lab" placeholder="ADCL / SSDL name"></label>
-    <label>Notes <input name="notes"></label>
+    <fieldset style="margin-top:0.75rem">
+      <legend>Assign to machines</legend>
+      <div class="home-grid" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr))">
+        {% for m in machines %}
+        <label style="display:flex;align-items:center;gap:0.4rem;margin:0">
+          <input type="checkbox" name="machine_ids" value="{{ m.id }}" style="width:auto;margin:0">
+          <span class="small">{{ m.name }}</span>
+        </label>
+        {% else %}
+        <p class="muted small">Add machines in the Machines library first (optional).</p>
+        {% endfor %}
+      </div>
+    </fieldset>
     <div class="form-actions">
       <button type="submit" class="btn btn-primary">Add detector</button>
     </div>
   </form>
 </div>
+{% endif %}
 {% endblock %}
