@@ -1,0 +1,79 @@
+/* DOSE pro wordmark — restrained clinical brand */
+.nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  text-decoration: none !important;
+}
+.nav-brand:hover { text-decoration: none !important; }
+
+.logo-mark {
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 6px;
+  background: linear-gradient(145deg, #3b82f6 0%, #0ea5e9 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 1px 2px rgba(0,0,0,0.25);
+  position: relative;
+  flex-shrink: 0;
+}
+.logo-mark::after {
+  content: "";
+  position: absolute;
+  inset: 22%;
+  border-radius: 2px;
+  border: 1.5px solid rgba(255,255,255,0.85);
+  border-top-color: transparent;
+  border-left-color: transparent;
+  transform: rotate(45deg) translate(-5%, -5%);
+}
+.logo-mark-lg {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 9px;
+}
+
+.logo-word {
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  font-size: 1.15rem;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0;
+}
+.logo-word-lg { font-size: 2.35rem; }
+.footer-logo { font-size: 1rem; }
+
+.logo-dose {
+  color: var(--text);
+  font-weight: 700;
+}
+.logo-pro {
+  font-weight: 600;
+  margin-left: 0.06em;
+  background: linear-gradient(120deg, #38bdf8, #818cf8);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.home-logo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+}
+.home-header .brand-sub {
+  margin-top: 0.5rem;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
+}
+
+/* Legacy class still used in places */
+.brand-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  margin: 0;
+  color: var(--text);
+}

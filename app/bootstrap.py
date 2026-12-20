@@ -71,10 +71,11 @@ except Exception as e:
 try:
     from app.fix_oar import register_fix_oar
     register_fix_oar(app, templates)
+    print("fix_oar OK")
 except Exception as e:
     print("fix_oar:", e)
+    traceback.print_exc()
 
-# Full session measurement routes (strip + replace legacy core)
 try:
     from app.session_routes import install as install_session_routes
     install_session_routes(app, templates)
@@ -89,6 +90,13 @@ try:
     print("corrections_fix OK")
 except Exception as e:
     print("corrections_fix:", e)
+
+try:
+    from app.brachy_merge import install as install_brachy_merge
+    install_brachy_merge(app, templates)
+    print("brachy_merge OK")
+except Exception as e:
+    print("brachy_merge:", e)
 
 
 async def _do_generate_pdf(
@@ -171,7 +179,12 @@ def _startup_rebind():
         print("unified_hubs startup OK")
     except Exception as e:
         print("unified_hubs startup:", e)
-    # Session routes MUST be last
+    try:
+        from app.fix_oar import register_fix_oar
+        register_fix_oar(app, templates)
+        print("fix_oar startup OK")
+    except Exception as e:
+        print("fix_oar startup:", e)
     try:
         from app.session_routes import install as install_session_routes
         install_session_routes(app, templates)
@@ -185,3 +198,9 @@ def _startup_rebind():
         print("corrections_fix startup OK")
     except Exception as e:
         print("corrections_fix startup:", e)
+    try:
+        from app.brachy_merge import install as install_brachy_merge
+        install_brachy_merge(app, templates)
+        print("brachy_merge startup OK")
+    except Exception as e:
+        print("brachy_merge startup:", e)
