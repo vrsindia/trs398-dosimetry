@@ -1,10 +1,5 @@
 """
-Extra utility calculators:
-- Equivalent square field
-- MU (photon / electron) simple estimates
-- Units converter
-- Isotope half-lives
-- OAR constraints library (load/save via Supabase only)
+Extra utility calculators + OAR constraint form helpers (Supabase-backed).
 """
 from __future__ import annotations
 from typing import Dict, List, Optional, Any
@@ -115,28 +110,16 @@ def convert_unit(value: float, from_unit: str, to_unit: str, group: str) -> dict
     return {"value": float(value), "from": from_unit, "to": to_unit, "result": out, "group": group}
 
 
-# ---------- OAR constraints (Supabase only) ----------
-
 FX_SCHEMES = (
-    ("conventional_gy", "Conventional"),
-    ("fx1_gy", "1 fraction"),
-    ("fx2_gy", "2 fractions"),
-    ("fx3_gy", "3 fractions"),
-    ("fx5_gy", "5 fractions"),
+    ("conventional", "Conventional"),
+    ("fx1", "1 fraction"),
+    ("fx2", "2 fractions"),
+    ("fx3", "3 fractions"),
+    ("fx5", "5 fractions"),
 )
 
 
-def _opt_float(v) -> Optional[float]:
-    if v is None or v == "":
-        return None
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
-
-
 def load_constraints() -> List[dict]:
-    """Load OAR constraints from Supabase only. No hardcoded clinical data."""
     try:
         from app.oar_store import list_constraints
         return list_constraints()
@@ -146,51 +129,14 @@ def load_constraints() -> List[dict]:
 
 
 def save_constraints(rows: List[dict]) -> None:
-    """Persist full list by upserting each row to Supabase."""
-    try:
-        from app.oar_store import replace_all
-        replace_all(rows or [])
-    except Exception as e:
-        print("save_constraints:", e)
-        raise
+    from app.oar_store import replace_all
+    replace_all(rows or [])
 
 
-def constraint_from_form(
-    organ: str,
-    endpoint: str = "",
-    metric: str = "Dmax",
-    conventional_gy=None,
-    fx1_gy=None,
-    fx2_gy=None,
-    fx3_gy=None,
-    fx5_gy=None,
-    notes: str = "",
-    id: str = "",
-) -> dict:
+def constraint_from_form(data: dict) -> dict:
+    """Build constraint dict from a flat form mapping (keys as field names)."""
     try:
         from app.oar_store import normalize_row
-        return normalize_row({
-            "id": id or "",
-            "organ": organ,
-            "endpoint": endpoint,
-            "metric": metric,
-            "conventional_gy": conventional_gy,
-            "fx1_gy": fx1_gy,
-            "fx2_gy": fx2_gy,
-            "fx3_gy": fx3_gy,
-            "fx5_gy": fx5_gy,
-            "notes": notes,
-        })
+        return normalize_row(data or {})
     except Exception:
-        return {
-            "id": id or "",
-            "organ": organ or "",
-            "endpoint": endpoint or "",
-            "metric": metric or "Dmax",
-            "conventional_gy": _opt_float(conventional_gy),
-            "fx1_gy": _opt_float(fx1_gy),
-            "fx2_gy": _opt_float(fx2_gy),
-            "fx3_gy": _opt_float(fx3_gy),
-            "fx5_gy": _opt_float(fx5_gy),
-            "notes": notes or "",
-        }
+        return dict(data or {})

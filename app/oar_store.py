@@ -1,16 +1,15 @@
-"""OAR constraints: Supabase is the only source of truth (REST).
-
-No hardcoded clinical limits in application code.
-"""
+"""OAR constraints: Supabase only — mandatory/optional doses + references."""
 from __future__ import annotations
 
 import json
 import os
 import uuid
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 _LAST_ERROR = ""
 _TABLE = "oar_constraints"
+
+FX_KEYS = ("conventional", "fx1", "fx2", "fx3", "fx5")
 
 
 def last_error() -> str:
@@ -90,22 +89,45 @@ def _opt_float(v) -> Optional[float]:
 
 
 def normalize_row(c: dict) -> dict:
-    """Normalize a constraint row (from DB or form). No clinical defaults."""
+    """Normalize DB/form row. Legacy single Gy → mandatory."""
     out = {
         "id": str(c.get("id") or ""),
         "organ": (c.get("organ") or "").strip(),
         "endpoint": (c.get("endpoint") or "").strip(),
         "metric": (c.get("metric") or "Dmax").strip() or "Dmax",
-        "conventional_gy": _opt_float(c.get("conventional_gy")),
-        "fx1_gy": _opt_float(c.get("fx1_gy")),
-        "fx2_gy": _opt_float(c.get("fx2_gy")),
-        "fx3_gy": _opt_float(c.get("fx3_gy")),
-        "fx5_gy": _opt_float(c.get("fx5_gy")),
         "notes": (c.get("notes") or "").strip(),
+        "ref_title": (c.get("ref_title") or "").strip(),
+        "ref_authors": (c.get("ref_authors") or "").strip(),
+        "ref_year": str(c.get("ref_year") or "").strip(),
+        "ref_doi": (c.get("ref_doi") or "").strip(),
+        "ref_url": (c.get("ref_url") or "").strip(),
+        "ref_citation": (c.get("ref_citation") or "").strip(),
     }
-    # Legacy single field → conventional only if present in DB row
-    if out["conventional_gy"] is None and c.get("eqd2_gy") is not None:
-        out["conventional_gy"] = _opt_float(c.get("eqd2_gy"))
+
+    legacy = {
+        "conventional": c.get("conventional_gy"),
+        "fx1": c.get("fx1_gy"),
+        "fx2": c.get("fx2_gy"),
+        "fx3": c.get("fx3_gy"),
+        "fx5": c.get("fx5_gy"),
+    }
+
+    for fx in FX_KEYS:
+        mand = _opt_float(c.get("%s_mandatory_gy" % fx))
+        opt = _opt_float(c.get("%s_optional_gy" % fx))
+        if mand is None and legacy.get(fx) is not None:
+            mand = _opt_float(legacy[fx])
+        out["%s_mandatory_gy" % fx] = mand
+        out["%s_optional_gy" % fx] = opt
+        # Compatibility aliases for older templates
+        out["%s_gy" % fx if fx != "conventional" else "conventional_gy"] = mand
+
+    # Explicit legacy keys
+    out["conventional_gy"] = out["conventional_mandatory_gy"]
+    out["fx1_gy"] = out["fx1_mandatory_gy"]
+    out["fx2_gy"] = out["fx2_mandatory_gy"]
+    out["fx3_gy"] = out["fx3_mandatory_gy"]
+    out["fx5_gy"] = out["fx5_mandatory_gy"]
     return out
 
 
@@ -113,81 +135,61 @@ def _row_for_db(c: dict) -> dict:
     n = normalize_row(c)
     if not n["id"]:
         n["id"] = uuid.uuid4().hex[:12]
-    return {
+    body = {
         "id": n["id"],
         "organ": n["organ"],
         "endpoint": n["endpoint"],
         "metric": n["metric"],
-        "conventional_gy": n["conventional_gy"],
-        "fx1_gy": n["fx1_gy"],
-        "fx2_gy": n["fx2_gy"],
-        "fx3_gy": n["fx3_gy"],
-        "fx5_gy": n["fx5_gy"],
         "notes": n["notes"],
+        "ref_title": n["ref_title"],
+        "ref_authors": n["ref_authors"],
+        "ref_year": n["ref_year"],
+        "ref_doi": n["ref_doi"],
+        "ref_url": n["ref_url"],
+        "ref_citation": n["ref_citation"],
     }
+    for fx in FX_KEYS:
+        body["%s_mandatory_gy" % fx] = n.get("%s_mandatory_gy" % fx)
+        body["%s_optional_gy" % fx] = n.get("%s_optional_gy" % fx)
+        # Keep legacy columns in sync with mandatory
+        if fx == "conventional":
+            body["conventional_gy"] = n.get("conventional_mandatory_gy")
+        else:
+            body["%s_gy" % fx] = n.get("%s_mandatory_gy" % fx)
+    return body
 
 
 def list_constraints() -> List[dict]:
-    """Load all OAR constraints from Supabase only. Empty if not configured or table empty."""
     _set_err("")
     url, key = _creds()
     if not url or not key:
         _set_err("Supabase not configured (SUPABASE_URL / SUPABASE_KEY)")
         return []
-
-    endpoint = (
-        url + "/rest/v1/" + _TABLE
-        + "?select=*&order=organ.asc"
-    )
+    endpoint = url + "/rest/v1/" + _TABLE + "?select=*&order=organ.asc"
     status, raw = _http("GET", endpoint, key)
     if status < 200 or status >= 300:
         _set_err("GET %s failed (%s): %s" % (_TABLE, status, raw[:400]))
         return []
-
     try:
         data = json.loads(raw) if raw else []
     except Exception as e:
         _set_err("JSON parse: %s" % e)
         return []
-
     if not isinstance(data, list):
-        _set_err("Unexpected response type")
         return []
-
     return [normalize_row(r) for r in data if isinstance(r, dict)]
 
 
-def get_constraint(cid: str) -> Optional[dict]:
-    url, key = _creds()
-    if not url or not key or not cid:
-        return None
-    endpoint = url + "/rest/v1/" + _TABLE + "?id=eq." + cid + "&select=*"
-    status, raw = _http("GET", endpoint, key)
-    if status < 200 or status >= 300:
-        _set_err("GET by id failed (%s): %s" % (status, raw[:300]))
-        return None
-    try:
-        data = json.loads(raw) if raw else []
-    except Exception:
-        return None
-    if isinstance(data, list) and data:
-        return normalize_row(data[0])
-    return None
-
-
 def upsert_constraint(row: dict) -> Optional[dict]:
-    """Insert or update one constraint in Supabase."""
     _set_err("")
     url, key = _creds()
     if not url or not key:
         _set_err("Supabase not configured")
         return None
-
     body = _row_for_db(row)
     if not body["organ"]:
         _set_err("Organ name is required")
         return None
-
     endpoint = url + "/rest/v1/" + _TABLE
     status, raw = _http(
         "POST", endpoint, key, body=body,
@@ -222,7 +224,6 @@ def delete_constraint(cid: str) -> bool:
 
 
 def replace_all(rows: List[dict]) -> bool:
-    """Optional bulk replace: delete none automatically — upsert each row."""
     ok = True
     for r in rows:
         if not upsert_constraint(r):
@@ -237,4 +238,5 @@ def status() -> dict:
         "table": _TABLE,
         "count": len(rows),
         "last_error": last_error(),
+        "supports": ["mandatory", "optional", "references"],
     }
