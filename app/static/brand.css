@@ -1,4 +1,4 @@
-/* DOSE pro — text-only wordmark, refined type */
+/* DOSE pro — full wordmark in gradient colour */
 
 .nav-brand {
   display: inline-flex;
@@ -13,9 +13,12 @@
   letter-spacing: -0.035em;
   line-height: 1.1;
   font-size: 1.2rem;
-  display: inline-flex;
-  align-items: baseline;
+  display: inline;
   margin: 0;
+  background: linear-gradient(135deg, #60a5fa 0%, #22d3ee 45%, #a78bfa 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
 }
 
 .logo-word-lg {
@@ -28,27 +31,24 @@
   letter-spacing: -0.03em;
 }
 
-.logo-dose {
-  color: var(--text);
-  font-weight: 700;
-}
-
+/* Both parts inherit the gradient from .logo-word */
+.logo-dose,
 .logo-pro {
-  font-weight: 600;
-  margin-left: 0.08em;
-  background: linear-gradient(135deg, #60a5fa 0%, #22d3ee 45%, #a78bfa 100%);
+  font-weight: 700;
+  background: inherit;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
+  color: transparent;
 }
 
-/* Hide any leftover logo-mark elements if present */
+.logo-pro {
+  margin-left: 0.06em;
+  font-weight: 600;
+}
+
 .logo-mark {
   display: none !important;
-}
-
-.home-logo {
-  text-align: center;
 }
 
 .home-header .brand-sub,
@@ -57,10 +57,8 @@
   font-size: 0.95rem;
   color: var(--muted);
   font-weight: 400;
-  letter-spacing: 0.01em;
 }
 
-/* Legacy class — same gradient style as before */
 .brand-title {
   font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
   font-size: 1.55rem;
