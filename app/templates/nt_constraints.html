@@ -18,8 +18,8 @@
 <div class="page-header">
   <h1>OAR constraints</h1>
   <p class="muted">
-    Planning limits with <strong>mandatory</strong> and <strong>optional</strong> dose (Gy) for each fractionation,
-    plus reference paper details. Stored in Supabase only.
+    Planning limits with <strong>mandatory</strong> and <strong>optional</strong> dose (Gy),
+    and <strong>multiple references</strong> per constraint. Stored in Supabase only.
     {% if can_edit %}<br>Developer / admin can add, edit or delete rows.{% endif %}
   </p>
 </div>
@@ -45,7 +45,7 @@
         <th>2 fx<br><span class="muted small">M / O</span></th>
         <th>3 fx<br><span class="muted small">M / O</span></th>
         <th>5 fx<br><span class="muted small">M / O</span></th>
-        <th>Reference</th>
+        <th>References</th>
         {% if can_edit %}<th>Actions</th>{% endif %}
       </tr>
     </thead>
@@ -64,15 +64,23 @@
           <span title="Optional">{% if o is not none %}{{ "%.1f"|format(o) }}{% else %}—{% endif %}</span>
         </td>
         {% endfor %}
-        <td class="muted small" style="max-width:12rem">
-          {% if c.ref_title %}<strong>{{ c.ref_title }}</strong>{% endif %}
-          {% if c.ref_authors %}<br>{{ c.ref_authors }}{% endif %}
-          {% if c.ref_year %} ({{ c.ref_year }}){% endif %}
-          {% if c.ref_doi %}<br>DOI: {{ c.ref_doi }}{% endif %}
-          {% if c.ref_url %}<br><a href="{{ c.ref_url }}" target="_blank" rel="noopener">Link</a>{% endif %}
-          {% if c.ref_citation %}<br>{{ c.ref_citation }}{% endif %}
-          {% if not c.ref_title and not c.ref_citation and not c.ref_doi %}
-            {% if c.notes %}{{ c.notes }}{% else %}—{% endif %}
+        <td class="muted small" style="max-width:14rem">
+          {% set refs = c.references if c.references is defined else [] %}
+          {% if refs and refs|length > 0 %}
+            {% for r in refs %}
+            <div style="margin-bottom:0.35rem;padding-bottom:0.35rem;{% if not loop.last %}border-bottom:1px solid var(--border){% endif %}">
+              {% if r.title %}<strong>{{ r.title }}</strong>{% endif %}
+              {% if r.authors %}<br>{{ r.authors }}{% endif %}
+              {% if r.year %} ({{ r.year }}){% endif %}
+              {% if r.doi %}<br>DOI: {{ r.doi }}{% endif %}
+              {% if r.url %}<br><a href="{{ r.url }}" target="_blank" rel="noopener">Link</a>{% endif %}
+              {% if r.citation %}<br>{{ r.citation }}{% endif %}
+            </div>
+            {% endfor %}
+          {% else %}
+            {% if c.ref_title or c.ref_citation %}{{ c.ref_title or c.ref_citation }}
+            {% elif c.notes %}{{ c.notes }}
+            {% else %}—{% endif %}
           {% endif %}
         </td>
         {% if can_edit %}
@@ -90,11 +98,11 @@
     </tbody>
   </table>
   </div>
-  <p class="muted small" style="margin-top:0.75rem">M = mandatory · O = optional (Gy).</p>
+  <p class="muted small" style="margin-top:0.75rem">M = mandatory · O = optional (Gy)</p>
   {% else %}
   <div class="empty-state">
     <h3>No constraints yet</h3>
-    <p>Add rows below (developer/admin). Ensure the <code>oar_constraints</code> table exists in Supabase.</p>
+    <p>Add rows below. Ensure <code>oar_constraints</code> exists and has column <code>references_json</code>.</p>
   </div>
   {% endif %}
 </div>
@@ -102,8 +110,9 @@
 {% if can_edit %}
 <div class="card form-card" id="edit-card">
   <h2 style="margin-top:0" id="form-title">Add constraint</h2>
-  <form method="post" action="/nt-constraints/add" id="constraint-form">
+  <form method="post" action="/nt-constraints/add" id="constraint-form" onsubmit="return packReferences()">
     <input type="hidden" name="id" id="f-id" value="">
+    <input type="hidden" name="references_json" id="f-references-json" value="[]">
 
     <div class="grid-2">
       <label>Organ
@@ -139,27 +148,9 @@
     </fieldset>
 
     <fieldset style="margin-top:1rem">
-      <legend>Reference paper</legend>
-      <div class="grid-2">
-        <label>Title
-          <input type="text" name="ref_title" id="f-ref-title" placeholder="Paper title">
-        </label>
-        <label>Authors
-          <input type="text" name="ref_authors" id="f-ref-authors" placeholder="e.g. Benedict et al.">
-        </label>
-        <label>Year
-          <input type="text" name="ref_year" id="f-ref-year" placeholder="e.g. 2010">
-        </label>
-        <label>DOI
-          <input type="text" name="ref_doi" id="f-ref-doi" placeholder="10.xxxx/…">
-        </label>
-        <label>URL
-          <input type="url" name="ref_url" id="f-ref-url" placeholder="https://…">
-        </label>
-        <label>Full citation
-          <input type="text" name="ref_citation" id="f-ref-citation" placeholder="Journal citation text">
-        </label>
-      </div>
+      <legend>References (multiple allowed)</legend>
+      <div id="refs-container"></div>
+      <button type="button" class="btn btn-secondary btn-sm" style="margin-top:0.5rem" onclick="addRefRow()">+ Add reference</button>
     </fieldset>
 
     <div class="form-actions">
@@ -170,21 +161,72 @@
 </div>
 
 <script>
-function val(v) { return (v === null || v === undefined) ? '' : v; }
 var FX = ['conventional','fx1','fx2','fx3','fx5'];
+var refCount = 0;
+
+function val(v) { return (v === null || v === undefined) ? '' : v; }
+
 function setMetric(m) {
   var sel = document.getElementById('f-metric');
   if (!sel) return;
-  var found = false;
   for (var i = 0; i < sel.options.length; i++) {
-    if (sel.options[i].value === m) { sel.selectedIndex = i; found = true; break; }
+    if (sel.options[i].value === m) { sel.selectedIndex = i; return; }
   }
-  if (!found) {
-    for (var j = 0; j < sel.options.length; j++) {
-      if (sel.options[j].value === 'Other') { sel.selectedIndex = j; break; }
-    }
+  for (var j = 0; j < sel.options.length; j++) {
+    if (sel.options[j].value === 'Other') { sel.selectedIndex = j; break; }
   }
 }
+
+function addRefRow(data) {
+  data = data || {};
+  var i = refCount++;
+  var box = document.createElement('div');
+  box.className = 'ref-block';
+  box.dataset.idx = i;
+  box.style.cssText = 'border:1px solid var(--border);border-radius:8px;padding:0.75rem;margin-bottom:0.65rem;background:var(--surface-2)';
+  box.innerHTML =
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">' +
+      '<strong class="small">Reference ' + (i + 1) + '</strong>' +
+      '<button type="button" class="btn btn-danger btn-sm" onclick="this.closest(\'.ref-block\').remove()">Remove</button>' +
+    '</div>' +
+    '<div class="grid-2">' +
+      '<label>Title<input type="text" class="ref-title" value="' + esc(data.title || '') + '" placeholder="Paper title"></label>' +
+      '<label>Authors<input type="text" class="ref-authors" value="' + esc(data.authors || '') + '" placeholder="Authors"></label>' +
+      '<label>Year<input type="text" class="ref-year" value="' + esc(data.year || '') + '" placeholder="Year"></label>' +
+      '<label>DOI<input type="text" class="ref-doi" value="' + esc(data.doi || '') + '" placeholder="10.xxxx/…"></label>' +
+      '<label>URL<input type="url" class="ref-url" value="' + esc(data.url || '') + '" placeholder="https://…"></label>' +
+      '<label>Citation<input type="text" class="ref-citation" value="' + esc(data.citation || '') + '" placeholder="Full citation"></label>' +
+    '</div>';
+  document.getElementById('refs-container').appendChild(box);
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+}
+
+function clearRefs() {
+  document.getElementById('refs-container').innerHTML = '';
+  refCount = 0;
+}
+
+function packReferences() {
+  var blocks = document.querySelectorAll('#refs-container .ref-block');
+  var refs = [];
+  blocks.forEach(function(b) {
+    var r = {
+      title: (b.querySelector('.ref-title') || {}).value || '',
+      authors: (b.querySelector('.ref-authors') || {}).value || '',
+      year: (b.querySelector('.ref-year') || {}).value || '',
+      doi: (b.querySelector('.ref-doi') || {}).value || '',
+      url: (b.querySelector('.ref-url') || {}).value || '',
+      citation: (b.querySelector('.ref-citation') || {}).value || ''
+    };
+    if (r.title || r.authors || r.year || r.doi || r.url || r.citation) refs.push(r);
+  });
+  document.getElementById('f-references-json').value = JSON.stringify(refs);
+  return true;
+}
+
 function startEdit(c) {
   document.getElementById('form-title').textContent = 'Edit constraint';
   document.getElementById('constraint-form').action = '/nt-constraints/edit';
@@ -197,16 +239,21 @@ function startEdit(c) {
     document.getElementById('f-' + fx + '-m').value = val(c[fx + '_mandatory_gy']);
     document.getElementById('f-' + fx + '-o').value = val(c[fx + '_optional_gy']);
   });
-  document.getElementById('f-ref-title').value = c.ref_title || '';
-  document.getElementById('f-ref-authors').value = c.ref_authors || '';
-  document.getElementById('f-ref-year').value = c.ref_year || '';
-  document.getElementById('f-ref-doi').value = c.ref_doi || '';
-  document.getElementById('f-ref-url').value = c.ref_url || '';
-  document.getElementById('f-ref-citation').value = c.ref_citation || '';
+  clearRefs();
+  var refs = c.references || [];
+  if (!refs.length && (c.ref_title || c.ref_citation || c.ref_doi)) {
+    refs = [{
+      title: c.ref_title || '', authors: c.ref_authors || '', year: c.ref_year || '',
+      doi: c.ref_doi || '', url: c.ref_url || '', citation: c.ref_citation || ''
+    }];
+  }
+  if (refs.length) refs.forEach(addRefRow);
+  else addRefRow();
   document.getElementById('form-submit').textContent = 'Save changes';
   document.getElementById('form-cancel').style.display = '';
   document.getElementById('edit-card').scrollIntoView({ behavior: 'smooth' });
 }
+
 function cancelEdit() {
   document.getElementById('form-title').textContent = 'Add constraint';
   document.getElementById('constraint-form').action = '/nt-constraints/add';
@@ -219,12 +266,16 @@ function cancelEdit() {
     document.getElementById('f-' + fx + '-m').value = '';
     document.getElementById('f-' + fx + '-o').value = '';
   });
-  ['f-ref-title','f-ref-authors','f-ref-year','f-ref-doi','f-ref-url','f-ref-citation'].forEach(function(id){
-    document.getElementById(id).value = '';
-  });
+  clearRefs();
+  addRefRow();
   document.getElementById('form-submit').textContent = 'Add constraint';
   document.getElementById('form-cancel').style.display = 'none';
 }
+
+// Start with one empty reference block
+document.addEventListener('DOMContentLoaded', function() {
+  if (document.getElementById('refs-container')) addRefRow();
+});
 </script>
 {% else %}
 <p class="muted small">Only a developer or admin can add, edit or delete constraints.</p>
