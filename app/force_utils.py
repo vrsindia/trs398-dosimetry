@@ -144,6 +144,14 @@ def _install_extras(app, templates=None):
         print("force_utils: fix_oar OK")
     except Exception as e:
         print("force_utils: fix_oar:", e)
+    try:
+        from app.main import templates as tpl
+        templates = templates or tpl
+        from app.activity_calc_routes import register_activity_calc_routes
+        register_activity_calc_routes(app, templates)
+        print("force_utils: activity_calc_routes OK")
+    except Exception as e:
+        print("force_utils: activity_calc_routes:", e)
 
 
 register_force_utils = _load()
