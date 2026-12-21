@@ -31,7 +31,7 @@ def register_fix_oar(app, templates):
         "/nt-constraints", "/nt-constraints/add",
         "/nt-constraints/edit", "/nt-constraints/delete",
         "/nt-constraints-db-status",
-        "/nt-constraints/seed-iba",
+        "/nt-constraints/seed-iba",  # remove legacy route if registered
     }
     app.router.routes[:] = [
         r for r in app.router.routes
@@ -76,33 +76,6 @@ def register_fix_oar(app, templates):
             error=err if err and not rows else None,
             supabase_ok=oar_store.supabase_configured(),
         )
-
-    @app.post("/nt-constraints/seed-iba")
-    @app.get("/nt-constraints/seed-iba")
-    async def oar_seed_iba(request: Request):
-        user = _user(request)
-        if not user or not _is_dev(user):
-            raise HTTPException(403, "Developer only")
-        try:
-            from app.oar_seed_iba import seed_iba_constraints
-            result = seed_iba_constraints(replace_matching=True)
-        except Exception as e:
-            return RedirectResponse(
-                "/nt-constraints?msg=IBA+seed+error:+" + str(e)[:80].replace(" ", "+"),
-                303,
-            )
-        if not result.get("ok") and result.get("saved", 0) == 0:
-            err = result.get("error") or result.get("last_error") or "failed"
-            return RedirectResponse(
-                "/nt-constraints?msg=IBA+seed+failed:+" + str(err)[:80].replace(" ", "+"),
-                303,
-            )
-        msg = "IBA+seeded+%d+of+%d+constraints" % (
-            result.get("saved", 0), result.get("total_seed", 0),
-        )
-        if result.get("failed_count"):
-            msg += "+(%d+failed)" % result["failed_count"]
-        return RedirectResponse("/nt-constraints?msg=" + msg, 303)
 
     @app.post("/nt-constraints/add")
     async def oar_add(request: Request):
@@ -157,5 +130,5 @@ def register_fix_oar(app, templates):
             )
         return RedirectResponse("/nt-constraints?msg=Constraint+deleted", 303)
 
-    print("fix_oar: IBA seed + mandatory/optional + references")
+    print("fix_oar: mandatory/optional + references (no PDF seed)")
     return True

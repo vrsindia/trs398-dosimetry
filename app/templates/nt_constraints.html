@@ -20,7 +20,7 @@
   <p class="muted">
     Planning limits with <strong>mandatory</strong> and <strong>optional</strong> dose (Gy) for each fractionation,
     plus reference paper details. Stored in Supabase only.
-    {% if can_edit %}<br>Developer / admin can add, edit, delete, or import the IBA SRS/SBRT poster set.{% endif %}
+    {% if can_edit %}<br>Developer / admin can add, edit or delete rows.{% endif %}
   </p>
 </div>
 
@@ -28,15 +28,6 @@
 {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
 {% if supabase_ok is defined and not supabase_ok %}
 <div class="alert alert-warning">Supabase is not configured.</div>
-{% endif %}
-
-{% if can_edit %}
-<div class="card" style="padding:0.85rem 1rem;margin-bottom:1rem;display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center">
-  <form method="post" action="/nt-constraints/seed-iba" onsubmit="return confirm('Import IBA SRS/SBRT poster constraints into Supabase? Existing matching organ+metric rows will be updated.');">
-    <button type="submit" class="btn btn-primary btn-sm">Import IBA poster constraints</button>
-  </form>
-  <span class="muted small">Source: IBA Dosimetry Constraints Poster Rev2 05/22 (SRS/SBRT). Maps 1 / 3 / 5 fx; 4 &amp; 8 fx kept in notes.</span>
-</div>
 {% endif %}
 
 <div class="card result-card">
@@ -99,11 +90,11 @@
     </tbody>
   </table>
   </div>
-  <p class="muted small" style="margin-top:0.75rem">M = mandatory · O = optional (Gy). Verify against local protocol before clinical use.</p>
+  <p class="muted small" style="margin-top:0.75rem">M = mandatory · O = optional (Gy).</p>
   {% else %}
   <div class="empty-state">
     <h3>No constraints yet</h3>
-    <p>Import the IBA poster set (button above) or add rows manually. Ensure Supabase columns exist (run <code>app/supabase_oar_constraints.sql</code>).</p>
+    <p>Add rows below (developer/admin). Ensure the <code>oar_constraints</code> table exists in Supabase.</p>
   </div>
   {% endif %}
 </div>
