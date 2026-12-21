@@ -3,58 +3,96 @@
 {% block content %}
 <div class="page-header">
   <h1>Source activity</h1>
-  <p class="muted">Decay-corrected activity using isotope half-lives from the built-in library.</p>
+  <p class="muted">
+    Decay-corrected activity. Select an isotope to load its half-life, or enter a custom value.
+    Use <strong>calibration date</strong> to compute activity for today (or any calculation date).
+  </p>
 </div>
 
-{% if error %}
-<div class="alert alert-error">{{ error }}</div>
-{% endif %}
+{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
 
 {% set f = form if form else {} %}
 {% set iso = isotopes if isotopes else {} %}
+{% set mode = f.get('time_mode', 'dates') %}
 
-<form method="post" action="/activity" class="card form-card">
+<form method="post" action="/activity" class="card form-card" id="activity-form">
   <fieldset>
     <legend>Isotope</legend>
     <div class="grid-2">
       <label>
         Select isotope
-        <select name="isotope" id="isotope">
+        <select name="isotope" id="isotope" onchange="onIsotopeChange()">
           <option value="">Custom half-life</option>
           {% for name, info in iso.items() %}
-          <option value="{{ name }}" {% if f.get('isotope') == name %}selected{% endif %}>
-            {{ name }} (T½ = {{ info.half_life_days }} d) — {{ info.use }}
+          <option value="{{ name }}"
+                  data-half-life="{{ info.half_life_days }}"
+                  {% if f.get('isotope') == name %}selected{% endif %}>
+            {{ name }} (T½ = {{ info.half_life_days }} d){% if info.use %} — {{ info.use }}{% endif %}
           </option>
           {% endfor %}
         </select>
       </label>
       <label>
         Half-life (days)
-        <input type="number" name="half_life_days" step="any" min="0" required
-               value="{{ f.get('half_life_days', '73.83') }}" id="half_life_input">
+        <input type="number" name="half_life_days" id="half_life_input" step="any" min="0" required
+               value="{{ f.get('half_life_days', '73.83') }}">
+      </label>
+    </div>
+    <p class="muted small" id="iso-hint" style="margin-top:0.35rem"></p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Reference activity (A₀)</legend>
+    <div class="grid-2">
+      <label>
+        Activity at calibration / reference
+        <input type="number" name="a0" id="a0" step="any" min="0" required
+               value="{{ f.get('a0', '10') }}">
+      </label>
+      <label>
+        Unit
+        <select name="unit" id="unit">
+          {% for u in ['Ci', 'mCi', 'GBq', 'MBq', 'Bq'] %}
+          <option value="{{ u }}" {% if f.get('unit', 'Ci') == u %}selected{% endif %}>{{ u }}</option>
+          {% endfor %}
+        </select>
       </label>
     </div>
   </fieldset>
 
   <fieldset>
-    <legend>Activity</legend>
-    <div class="grid-3">
+    <legend>Time</legend>
+    <div class="grid-1" style="margin-bottom:0.75rem">
+      <label class="radio-row">
+        <input type="radio" name="time_mode" value="dates" id="mode_dates"
+               {% if mode != 'days' %}checked{% endif %} onchange="toggleTimeMode()">
+        Calibration date → calculation date (e.g. today)
+      </label>
+      <label class="radio-row">
+        <input type="radio" name="time_mode" value="days" id="mode_days"
+               {% if mode == 'days' %}checked{% endif %} onchange="toggleTimeMode()">
+        Elapsed time in days
+      </label>
+    </div>
+
+    <div id="dates-block" class="grid-2">
       <label>
-        Reference activity (A₀)
-        <input type="number" name="a0" step="any" min="0" required
-               value="{{ f.get('a0', '10') }}">
+        Calibration / reference date
+        <input type="date" name="calibration_date" id="calibration_date"
+               value="{{ f.get('calibration_date', '') }}">
       </label>
       <label>
-        Unit
-        <select name="unit">
-          {% for u in ['Ci', 'mCi', 'GBq', 'MBq', 'Bq'] %}
-          <option value="{{ u }}" {% if f.get('unit') == u %}selected{% endif %}>{{ u }}</option>
-          {% endfor %}
-        </select>
+        Calculation date
+        <input type="date" name="calc_date" id="calc_date"
+               value="{{ f.get('calc_date', '') }}">
       </label>
+    </div>
+    <p class="muted small" id="dates-hint">Leave calculation date as today to get today’s activity from the calibration date.</p>
+
+    <div id="days-block" class="grid-1" style="margin-top:0.75rem">
       <label>
         Elapsed time (days)
-        <input type="number" name="elapsed_days" step="any" min="0" required
+        <input type="number" name="elapsed_days" id="elapsed_days" step="any" min="0"
                value="{{ f.get('elapsed_days', '7') }}">
       </label>
     </div>
@@ -62,6 +100,8 @@
 
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">Calculate</button>
+    <button type="button" class="btn btn-secondary" onclick="window.location.href='/activity'">Clear</button>
+    <a href="/" class="btn btn-ghost">Back to home</a>
   </div>
 </form>
 
@@ -69,31 +109,66 @@
 <div class="card result-card">
   <h2>Results</h2>
   <table class="result-table wide">
-    <tr><th>Reference activity</th><td>{{ result.a0 }} {{ result.unit }}</td></tr>
+    {% if result.isotope %}
+    <tr><th>Isotope</th><td>{{ result.isotope }}</td></tr>
+    {% endif %}
+    <tr><th>Reference activity (A₀)</th><td>{{ result.a0 }} {{ result.unit }}</td></tr>
     <tr><th>Half-life</th><td>{{ result.half_life_days }} days</td></tr>
-    <tr><th>Elapsed</th><td>{{ result.elapsed_days }} days</td></tr>
+    {% if result.calibration_date %}
+    <tr><th>Calibration date</th><td>{{ result.calibration_date }}</td></tr>
+    <tr><th>Calculation date</th><td>{{ result.calc_date }}</td></tr>
+    {% endif %}
+    <tr><th>Elapsed</th><td>{{ "%.4f"|format(result.elapsed_days) }} days</td></tr>
     <tr><th>Decay factor</th><td>{{ "%.6f"|format(result.decay_factor) }}</td></tr>
-    <tr><th>Current activity</th>
-        <td class="highlight">{{ "%.6g"|format(result.activity) }} {{ result.unit }}</td></tr>
+    <tr>
+      <th>Activity at calculation date</th>
+      <td class="highlight"><strong>{{ "%.6g"|format(result.activity) }} {{ result.unit }}</strong></td>
+    </tr>
   </table>
-  {% if result.isotope %}
-  <p class="muted small">Isotope: {{ result.isotope }}</p>
-  {% endif %}
+  <p class="muted small" style="margin-top:0.75rem">
+    A(t) = A₀ × e<sup>−λt</sup>, λ = ln(2) / T½. Values are for guidance; use certified source certificates for clinical work.
+  </p>
 </div>
 {% endif %}
 
 <script>
-(function(){
+function onIsotopeChange() {
   var sel = document.getElementById('isotope');
-  var hl = document.getElementById('half_life_input');
-  if (!sel || !hl) return;
-  var map = {
-    {% for name, info in iso.items() %}
-    "{{ name }}": {{ info.half_life_days }},{% endfor %}
-  };
-  sel.addEventListener('change', function(){
-    if (map[sel.value] != null) hl.value = map[sel.value];
-  });
-})();
+  var opt = sel.options[sel.selectedIndex];
+  var hl = opt.getAttribute('data-half-life');
+  var hint = document.getElementById('iso-hint');
+  if (hl) {
+    document.getElementById('half_life_input').value = hl;
+    hint.textContent = 'Half-life loaded from library for ' + opt.value + '.';
+  } else {
+    hint.textContent = 'Enter a custom half-life (days).';
+  }
+}
+
+function toggleTimeMode() {
+  var dates = document.getElementById('mode_dates').checked;
+  document.getElementById('dates-block').style.display = dates ? '' : 'none';
+  document.getElementById('dates-hint').style.display = dates ? '' : 'none';
+  document.getElementById('days-block').style.display = dates ? 'none' : '';
+}
+
+function todayISO() {
+  var d = new Date();
+  var m = String(d.getMonth() + 1).padStart(2, '0');
+  var day = String(d.getDate()).padStart(2, '0');
+  return d.getFullYear() + '-' + m + '-' + day;
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  onIsotopeChange();
+  toggleTimeMode();
+  var calc = document.getElementById('calc_date');
+  if (calc && !calc.value) calc.value = todayISO();
+});
 </script>
+
+<style>
+.radio-row { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; }
+.radio-row input { width: auto; }
+</style>
 {% endblock %}
