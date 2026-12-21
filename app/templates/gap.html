@@ -14,37 +14,37 @@
 <div class="alert alert-error">{{ error }}</div>
 {% endif %}
 
-<form method="post" action="/gap" class="card form-card">
+<form method="post" action="/gap" class="card form-card" id="gap-form">
   <fieldset>
     <legend>Planned course</legend>
     <div class="grid-3">
       <label>
         Planned number of fractions
-        <input type="number" name="planned_n" step="1" min="1" required
+        <input type="number" name="planned_n" id="planned_n" step="1" min="1" required
                value="{{ result.planned_n if result else 30 }}">
       </label>
       <label>
         Planned dose per fraction (Gy)
-        <input type="number" name="planned_d" step="0.01" min="0" required
+        <input type="number" name="planned_d" id="planned_d" step="0.01" min="0" required
                value="{{ result.planned_d if result else 2.0 }}">
       </label>
       <label>
         Treatment start date
-        <input type="date" name="start_date"
+        <input type="date" name="start_date" id="start_date"
                value="{{ result.start_date if result and result.start_date else '' }}">
       </label>
     </div>
     <div class="grid-2" style="margin-top:0.75rem">
       <label>
         Overall treatment time T (days)
-        <input type="number" name="total_days" step="0.5" min="0"
+        <input type="number" name="total_days" id="total_days" step="0.5" min="0"
                value="{{ result.total_days if result else '' }}"
                placeholder="Auto from delivered fractions if blank"
                title="T is based on fractions already delivered. Leave blank to estimate: T ≈ 1 + (delivered_n − 1) × (7 / fx per week).">
       </label>
       <label>
         Fractions per week
-        <input type="number" name="fx_per_week" step="0.5" min="1"
+        <input type="number" name="fx_per_week" id="fx_per_week" step="0.5" min="1"
                value="{{ result.fx_per_week if result else 5 }}"
                title="Used only when T is left blank (to estimate T from delivered fractions)">
       </label>
@@ -56,18 +56,18 @@
     <div class="grid-3">
       <label>
         Fractions already delivered
-        <input type="number" name="delivered_n" step="1" min="0" required
+        <input type="number" name="delivered_n" id="delivered_n" step="1" min="0" required
                value="{{ result.delivered_n if result else 15 }}">
       </label>
       <label>
         Gap start date
-        <input type="date" name="gap_start_date"
+        <input type="date" name="gap_start_date" id="gap_start_date"
                value="{{ result.gap_start_date if result and result.gap_start_date else '' }}"
                title="Last treatment day before interruption, or day gap began">
       </label>
       <label>
         Resume date
-        <input type="date" name="resume_date"
+        <input type="date" name="resume_date" id="resume_date"
                value="{{ result.resume_date if result and result.resume_date else '' }}"
                title="First day of treatment after the gap">
       </label>
@@ -75,7 +75,7 @@
     <div class="grid-1" style="margin-top:0.75rem">
       <label>
         Gap length (days)
-        <input type="number" name="gap_days" step="0.5" min="0"
+        <input type="number" name="gap_days" id="gap_days" step="0.5" min="0"
                value="{{ result.gap_days if result else 7 }}"
                title="Used only if gap start / resume dates are not both filled">
       </label>
@@ -92,7 +92,7 @@
     <div class="grid-2">
       <label>
         α/β (Gy)
-        <input type="number" name="ab" step="0.1" min="0.1" required
+        <input type="number" name="ab" id="ab" step="0.1" min="0.1" required
                value="{{ result.ab if result else 10 }}">
       </label>
       <label>
@@ -111,12 +111,12 @@
     <legend>How to deliver remaining BED</legend>
     <div class="grid-1">
       <label class="radio-row">
-        <input type="radio" name="remaining_mode" value="same_d"
+        <input type="radio" name="remaining_mode" value="same_d" id="mode_same"
                {% if not result or result.remaining_mode == 'same_d' %}checked{% endif %}>
         Same dose fractionation (keep original Gy/fx, extend number of fractions)
       </label>
       <label class="radio-row">
-        <input type="radio" name="remaining_mode" value="custom"
+        <input type="radio" name="remaining_mode" value="custom" id="mode_custom"
                {% if result and result.remaining_mode == 'custom' %}checked{% endif %}>
         Custom dose fractionation
       </label>
@@ -124,13 +124,13 @@
     <div class="grid-2" style="margin-top:0.75rem" id="custom_fields">
       <label>
         Custom remaining fractions
-        <input type="number" name="custom_remaining_n" step="1" min="0"
+        <input type="number" name="custom_remaining_n" id="custom_remaining_n" step="1" min="0"
                value="{{ result.custom_remaining_n if result and result.custom_remaining_n is not none else '' }}"
                placeholder="Leave blank to solve for n">
       </label>
       <label>
         Custom dose per fraction (Gy)
-        <input type="number" name="custom_remaining_d" step="0.01" min="0"
+        <input type="number" name="custom_remaining_d" id="custom_remaining_d" step="0.01" min="0"
                value="{{ result.custom_remaining_d if result and result.custom_remaining_d is not none else '' }}"
                placeholder="Leave blank to solve for d">
       </label>
@@ -143,12 +143,13 @@
 
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">Calculate</button>
+    <button type="button" class="btn btn-secondary" id="gap-clear-btn" onclick="clearGapForm()">Clear</button>
     <a href="/" class="btn btn-ghost">Back to home</a>
   </div>
 </form>
 
 {% if result %}
-<div class="card result-card">
+<div class="card result-card" id="gap-results">
   <h2>Results (BED-based)</h2>
 
   <p class="muted small">
@@ -219,6 +220,13 @@
   </p>
 </div>
 {% endif %}
+
+<script>
+function clearGapForm() {
+  // Navigate to clean GET page (clears results + form state from server)
+  window.location.href = '/gap';
+}
+</script>
 
 <style>
 .radio-row { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.4rem; }
