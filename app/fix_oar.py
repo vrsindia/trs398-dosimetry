@@ -1,6 +1,7 @@
-"""OAR constraints — mandatory/optional doses, references; Supabase only."""
+"""OAR constraints — multi-reference form support."""
 from __future__ import annotations
 
+import json
 from fastapi import Request, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 
@@ -10,6 +11,7 @@ COOKIE = "dosepro_session"
 def _form_dict(form) -> dict:
     keys = [
         "id", "organ", "endpoint", "metric", "notes",
+        "references_json",
         "ref_title", "ref_authors", "ref_year", "ref_doi", "ref_url", "ref_citation",
     ]
     for fx in ("conventional", "fx1", "fx2", "fx3", "fx5"):
@@ -19,6 +21,42 @@ def _form_dict(form) -> dict:
     for k in keys:
         v = form.get(k)
         out[k] = "" if v is None else str(v)
+
+    # Build references list from JSON field and/or indexed fields
+    refs = []
+    raw = (out.get("references_json") or "").strip()
+    if raw:
+        try:
+            data = json.loads(raw)
+            if isinstance(data, list):
+                refs = data
+        except Exception:
+            refs = []
+
+    if not refs:
+        # Indexed fields: ref_title_0, ref_authors_0, ...
+        i = 0
+        while i < 20:
+            t = (form.get("ref_title_%d" % i) or "").strip()
+            a = (form.get("ref_authors_%d" % i) or "").strip()
+            y = (form.get("ref_year_%d" % i) or "").strip()
+            d = (form.get("ref_doi_%d" % i) or "").strip()
+            u = (form.get("ref_url_%d" % i) or "").strip()
+            c = (form.get("ref_citation_%d" % i) or "").strip()
+            if not any([t, a, y, d, u, c]):
+                # stop only after a few empty slots if we already have some
+                if i > 0 and i >= len(refs) + 2:
+                    break
+                i += 1
+                continue
+            refs.append({
+                "title": t, "authors": a, "year": y,
+                "doi": d, "url": u, "citation": c,
+            })
+            i += 1
+
+    out["references"] = refs
+    out["references_json"] = json.dumps(refs)
     return out
 
 
@@ -31,7 +69,7 @@ def register_fix_oar(app, templates):
         "/nt-constraints", "/nt-constraints/add",
         "/nt-constraints/edit", "/nt-constraints/delete",
         "/nt-constraints-db-status",
-        "/nt-constraints/seed-iba",  # remove legacy route if registered
+        "/nt-constraints/seed-iba",
     }
     app.router.routes[:] = [
         r for r in app.router.routes
@@ -130,5 +168,5 @@ def register_fix_oar(app, templates):
             )
         return RedirectResponse("/nt-constraints?msg=Constraint+deleted", 303)
 
-    print("fix_oar: mandatory/optional + references (no PDF seed)")
+    print("fix_oar: multiple references per constraint")
     return True
