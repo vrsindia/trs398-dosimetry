@@ -62,6 +62,15 @@ try:
 except Exception as e:
     print("fix_utils FAILED:", e)
 
+# MUST run after fix_utils so /activity is not overwritten by the old handler
+try:
+    from app.boot_activity import install as install_activity
+    install_activity(app, templates)
+    print("activity_calc_routes OK (after fix_utils)")
+except Exception as e:
+    print("activity_calc_routes:", e)
+    traceback.print_exc()
+
 try:
     from app.fix_fractionation import register_fix_fractionation
     register_fix_fractionation(app, templates)
@@ -198,6 +207,12 @@ def _startup_rebind():
         print("detectors startup OK")
     except Exception as e:
         print("detectors startup:", e)
+    try:
+        from app.boot_activity import install as install_activity
+        install_activity(app, templates)
+        print("activity startup OK")
+    except Exception as e:
+        print("activity startup:", e)
     try:
         from app.session_routes import install as install_session_routes
         install_session_routes(app, templates)
