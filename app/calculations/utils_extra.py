@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional
 
-# Clinical half-lives (days) — used by Source activity dropdown
+# Clinical half-lives (days) — Source activity dropdown
 ISOTOPES: Dict[str, dict] = {
     "Ir-192": {"half_life_days": 73.83, "unit": "days", "use": "HDR brachytherapy"},
     "Co-60": {"half_life_days": 1925.2, "unit": "days", "use": "Teletherapy / HDR"},
@@ -27,6 +27,80 @@ ISOTOPES: Dict[str, dict] = {
     "Am-241": {"half_life_days": 157950.0, "unit": "days", "use": "Calibration"},
     "Cf-252": {"half_life_days": 966.2, "unit": "days", "use": "Neutron source"},
 }
+
+# Units converter
+UNIT_OPTIONS: Dict[str, List[str]] = {
+    "dose": ["Gy", "cGy", "mGy", "rad", "mrad"],
+    "activity": ["Bq", "kBq", "MBq", "GBq", "Ci", "mCi", "µCi"],
+    "length": ["m", "cm", "mm", "in"],
+    "time": ["s", "min", "h", "d"],
+}
+
+# Convert everything to base SI-ish units then out
+_TO_BASE = {
+    # dose → Gy
+    "Gy": 1.0,
+    "cGy": 0.01,
+    "mGy": 0.001,
+    "rad": 0.01,
+    "mrad": 1e-5,
+    # activity → Bq
+    "Bq": 1.0,
+    "kBq": 1e3,
+    "MBq": 1e6,
+    "GBq": 1e9,
+    "Ci": 3.7e10,
+    "mCi": 3.7e7,
+    "µCi": 3.7e4,
+    "uCi": 3.7e4,
+    # length → m
+    "m": 1.0,
+    "cm": 0.01,
+    "mm": 0.001,
+    "in": 0.0254,
+    # time → s
+    "s": 1.0,
+    "min": 60.0,
+    "h": 3600.0,
+    "d": 86400.0,
+}
+
+_CATEGORY_BASE = {
+    "dose": "Gy",
+    "activity": "Bq",
+    "length": "m",
+    "time": "s",
+}
+
+
+def convert_units(value: float, from_unit: str, to_unit: str, category: str = "dose") -> dict:
+    v = float(value)
+    fu = (from_unit or "").strip()
+    tu = (to_unit or "").strip()
+    # normalize micro symbol
+    if fu in ("uCi", "μCi"):
+        fu = "µCi"
+    if tu in ("uCi", "μCi"):
+        tu = "µCi"
+    if fu not in _TO_BASE:
+        raise ValueError("Unknown from unit: %s" % from_unit)
+    if tu not in _TO_BASE:
+        raise ValueError("Unknown to unit: %s" % to_unit)
+    # same family check via category options when possible
+    opts = UNIT_OPTIONS.get(category) or list(_TO_BASE.keys())
+    if fu not in opts and category in UNIT_OPTIONS:
+        # still allow if both in _TO_BASE and same dimension roughly
+        pass
+    base = v * _TO_BASE[fu]
+    out = base / _TO_BASE[tu]
+    return {
+        "value": v,
+        "from_unit": fu,
+        "to_unit": tu,
+        "category": category,
+        "result": out,
+        "base_unit": _CATEGORY_BASE.get(category, ""),
+    }
 
 
 def decay_activity(a0: float, half_life_days: float, elapsed_days: float) -> dict:

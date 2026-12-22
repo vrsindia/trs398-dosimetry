@@ -1,16 +1,21 @@
-"""Persistent user store: Supabase REST (reliable) + JSON backup."""
+"""Persistent user store: Supabase REST + JSON backup."""
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 _DATA_DIRS = [
     Path(__file__).resolve().parent / "data",
     Path("/tmp/dosepro"),
 ]
 _JSON_NAME = "app_users.json"
+_LAST_SAVE_ERROR = ""
+
+
+def last_save_error() -> str:
+    return _LAST_SAVE_ERROR or ""
 
 
 def _json_path() -> Path:
@@ -32,19 +37,18 @@ def _user_to_dict(user) -> dict:
         perms = []
     return {
         "id": str(user.id),
-        "username": str(user.username),
+        "username": str(user.username).strip().lower(),
         "full_name": str(getattr(user, "full_name", "") or user.username),
         "role": str(getattr(user, "role", "observer") or "observer"),
         "password_hash": str(user.password_hash),
         "salt": str(user.salt),
         "active": bool(getattr(user, "active", True)),
         "permissions": list(perms),
-        "created_at": str(getattr(user, "created_at", "") or ""),
         "created_by": str(getattr(user, "created_by", "") or ""),
     }
 
 
-def _supabase_creds():
+def _supabase_creds() -> Tuple[str, str]:
     url = (
         os.environ.get("SUPABASE_URL")
         or os.environ.get("NEXT_PUBLIC_SUPABASE_URL")
@@ -88,131 +92,141 @@ def save_user_json(user) -> None:
         print("save_user_json:", e)
 
 
-def save_user_supabase(user) -> bool:
-    """Write user via PostgREST (works even when supabase-py path is flaky)."""
-    url, key = _supabase_creds()
-    if not url or not key:
-        print("save_user_supabase: missing SUPABASE_URL or SUPABASE_KEY")
-        return False
-    row = _user_to_dict(user)
-    # permissions as JSON array string for jsonb columns if needed — send as list
-    endpoint = url + "/rest/v1/app_users"
+def _http_json(method: str, endpoint: str, key: str, body=None, prefer: str = ""):
+    import urllib.request
+    import urllib.error
+
     headers = {
         "apikey": key,
         "Authorization": "Bearer " + key,
         "Content-Type": "application/json",
-        "Prefer": "resolution=merge-duplicates,return=minimal",
+        "Accept": "application/json",
     }
-    # Prefer upsert on username or id
+    if prefer:
+        headers["Prefer"] = prefer
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(endpoint, data=data, headers=headers, method=method)
     try:
-        import httpx
-        # Try upsert with on_conflict=username
-        r = httpx.post(
-            endpoint + "?on_conflict=username",
-            headers={**headers, "Prefer": "resolution=merge-duplicates,return=minimal"},
-            json=row,
-            timeout=20.0,
-        )
-        if r.status_code in (200, 201, 204):
-            print("save_user_supabase REST OK:", row["username"], r.status_code)
-            return True
-        # Fallback without on_conflict
-        r2 = httpx.post(endpoint, headers=headers, json=row, timeout=20.0)
-        if r2.status_code in (200, 201, 204):
-            print("save_user_supabase REST on_conflict OK:", row["username"])
-            return True
-        # PATCH by username
-        r3 = httpx.patch(
-            endpoint + "?username=eq." + row["username"],
-            headers={
-                "apikey": key,
-                "Authorization": "Bearer " + key,
-                "Content-Type": "application/json",
-                "Prefer": "return=minimal",
-            },
-            json=row,
-            timeout=20.0,
-        )
-        if r3.status_code in (200, 204):
-            print("save_user_supabase REST PATCH OK:", row["username"])
-            return True
-        print("save_user_supabase REST failed:", r.status_code, r.text[:300], r2.status_code, r2.text[:200])
-    except Exception as e:
-        print("save_user_supabase httpx:", e)
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            return int(resp.status), raw
+    except urllib.error.HTTPError as e:
         try:
-            import urllib.request
-            req = urllib.request.Request(
-                endpoint,
-                data=json.dumps(row).encode("utf-8"),
-                headers={
-                    "apikey": key,
-                    "Authorization": "Bearer " + key,
-                    "Content-Type": "application/json",
-                    "Prefer": "return=minimal",
-                },
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                print("save_user_supabase urllib OK:", row["username"], resp.status)
-                return True
-        except Exception as e2:
-            print("save_user_supabase urllib:", e2)
-    try:
-        from app.db import use_db, get_client
-        if use_db():
-            sb = get_client()
-            sb.table("app_users").upsert(row).execute()
-            print("save_user_supabase py client OK:", row["username"])
-            return True
+            raw = e.read().decode("utf-8", errors="replace")
+        except Exception:
+            raw = str(e)
+        return int(e.code or 0), raw
     except Exception as e:
-        print("save_user_supabase py client:", e)
-    return False
+        return 0, str(e)
 
 
-def delete_user_supabase(user_id: str) -> bool:
+def save_user_supabase(user) -> bool:
+    """Upsert user into public.app_users via PostgREST."""
+    global _LAST_SAVE_ERROR
+    _LAST_SAVE_ERROR = ""
     url, key = _supabase_creds()
     if not url or not key:
+        _LAST_SAVE_ERROR = "Missing SUPABASE_URL or SUPABASE_KEY"
+        print("save_user_supabase:", _LAST_SAVE_ERROR)
         return False
-    try:
-        import httpx
-        r = httpx.delete(
-            url + "/rest/v1/app_users?id=eq." + str(user_id),
-            headers={"apikey": key, "Authorization": "Bearer " + key},
-            timeout=15.0,
+
+    row = _user_to_dict(user)
+    # Minimal row that matches typical app_users schema
+    payload = {
+        "id": row["id"],
+        "username": row["username"],
+        "full_name": row["full_name"],
+        "role": row["role"],
+        "password_hash": row["password_hash"],
+        "salt": row["salt"],
+        "active": row["active"],
+    }
+    # Optional columns — include if present in DB (ignore failure and retry without)
+    optional = {
+        "permissions": row.get("permissions") or [],
+        "created_by": row.get("created_by") or "",
+    }
+
+    endpoint = url + "/rest/v1/app_users?on_conflict=id"
+
+    def _try(body: dict) -> Tuple[bool, str]:
+        status, raw = _http_json(
+            "POST", endpoint, key, body=body,
+            prefer="resolution=merge-duplicates,return=representation",
         )
-        return r.status_code in (200, 204)
-    except Exception as e:
-        print("delete_user_supabase:", e)
-        return False
+        if 200 <= status < 300:
+            return True, ""
+        # PATCH by id
+        st2, raw2 = _http_json(
+            "PATCH",
+            url + "/rest/v1/app_users?id=eq." + body["id"],
+            key,
+            body=body,
+            prefer="return=minimal",
+        )
+        if 200 <= st2 < 300:
+            return True, ""
+        # PATCH by username
+        st3, raw3 = _http_json(
+            "PATCH",
+            url + "/rest/v1/app_users?username=eq." + body["username"],
+            key,
+            body=body,
+            prefer="return=minimal",
+        )
+        if 200 <= st3 < 300:
+            return True, ""
+        msg = "POST %s: %s | PATCH id %s: %s | PATCH user %s: %s" % (
+            status, (raw or "")[:180], st2, (raw2 or "")[:120], st3, (raw3 or "")[:120],
+        )
+        return False, msg
+
+    body_full = dict(payload)
+    body_full.update(optional)
+    ok, err = _try(body_full)
+    if ok:
+        print("save_user_supabase OK:", row["username"])
+        return True
+
+    # Retry without optional columns (permissions / created_by may be missing)
+    ok2, err2 = _try(payload)
+    if ok2:
+        print("save_user_supabase OK (minimal):", row["username"])
+        return True
+
+    _LAST_SAVE_ERROR = err2 or err or "unknown"
+    print("save_user_supabase FAILED:", row["username"], _LAST_SAVE_ERROR)
+    return False
 
 
 def load_users_supabase() -> List[dict]:
     url, key = _supabase_creds()
     if not url or not key:
-        print("load_users_supabase: no credentials")
         return []
-    endpoint = url + "/rest/v1/app_users?select=*&order=username"
-    headers = {"apikey": key, "Authorization": "Bearer " + key}
+    endpoint = url + "/rest/v1/app_users?select=*&order=username.asc"
+    status, raw = _http_json("GET", endpoint, key)
+    if status < 200 or status >= 300:
+        print("load_users_supabase:", status, (raw or "")[:300])
+        return []
     try:
-        import httpx
-        r = httpx.get(endpoint, headers=headers, timeout=20.0)
-        if r.status_code == 200:
-            data = r.json()
-            rows = data if isinstance(data, list) else []
-            print("load_users_supabase REST: %d rows" % len(rows))
-            return rows
-        print("load_users_supabase REST:", r.status_code, r.text[:300])
+        data = json.loads(raw) if raw else []
+        return data if isinstance(data, list) else []
     except Exception as e:
-        print("load_users_supabase:", e)
-    try:
-        from app.db import use_db, sb_select
-        if use_db():
-            rows = sb_select("app_users", order="username") or []
-            print("load_users_supabase py: %d rows" % len(rows))
-            return rows
-    except Exception as e:
-        print("load_users_supabase py:", e)
-    return []
+        print("load_users_supabase parse:", e)
+        return []
+
+
+def delete_user_supabase(user_id: str) -> bool:
+    url, key = _supabase_creds()
+    if not url or not key or not user_id:
+        return False
+    status, raw = _http_json(
+        "DELETE",
+        url + "/rest/v1/app_users?id=eq." + str(user_id),
+        key,
+        prefer="return=minimal",
+    )
+    return 200 <= status < 300
 
 
 def persist_user(user) -> bool:
@@ -224,7 +238,7 @@ def persist_user(user) -> bool:
     if ok:
         print("persist_user: %s → Supabase + JSON" % user.username)
     else:
-        print("persist_user: %s → JSON only (Supabase write failed)" % user.username)
+        print("persist_user: %s → JSON only (Supabase failed: %s)" % (user.username, last_save_error()))
     return ok
 
 
@@ -249,7 +263,6 @@ def load_all_user_rows() -> List[dict]:
 
 
 def _row_to_user(r: dict):
-    """Build auth.User from a DB/JSON row; tolerant of missing fields."""
     from app import auth
     import uuid
 
@@ -267,13 +280,8 @@ def _row_to_user(r: dict):
     if not username:
         raise ValueError("row missing username")
 
-    password_hash = str(r.get("password_hash") or "")
-    salt = str(r.get("salt") or "")
-    # Allow display even if hash missing (user cannot log in until reset)
-    if not password_hash:
-        password_hash = "!"
-    if not salt:
-        salt = "0"
+    password_hash = str(r.get("password_hash") or "!")
+    salt = str(r.get("salt") or "0")
 
     return auth.User(
         id=uid,
@@ -290,7 +298,6 @@ def _row_to_user(r: dict):
 
 
 def hydrate_auth_users() -> int:
-    """Reload ALL users from Supabase (or JSON) into auth memory."""
     from app import auth
 
     rows = load_all_user_rows()
@@ -308,21 +315,9 @@ def hydrate_auth_users() -> int:
             auth._BY_USERNAME[user.username] = user.id
             loaded += 1
         except Exception as e:
-            print("hydrate skip row:", r.get("username"), e)
-    print("hydrate_auth_users: loaded %d / %d" % (loaded, len(rows)))
+            print("hydrate skip:", e)
+    print("hydrate_auth_users: loaded %d" % loaded)
     return loaded
-
-
-def sync_all_memory_users_to_supabase() -> dict:
-    from app.auth import list_users
-    saved = 0
-    failed = 0
-    for u in list_users():
-        if persist_user(u):
-            saved += 1
-        else:
-            failed += 1
-    return {"saved_count": saved, "failed_count": failed}
 
 
 def patch_auth_persistence() -> None:
