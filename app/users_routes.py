@@ -27,14 +27,12 @@ _KEEP_PATHS = {"/users-db-status", "/users/sync-to-supabase", "/users/reload-fro
 
 def _persist(user) -> str:
     try:
-        from app.user_store import persist_user
-        from app.db import status as db_status
+        from app.user_store import persist_user, last_save_error
         ok = persist_user(user)
-        st = db_status()
-        if st.get("using_database") and ok:
-            return "saved_to_supabase"
         if ok:
-            return "saved"
+            return "saved_to_supabase"
+        err = last_save_error()
+        print("users_routes _persist failed:", err)
         return "supabase_save_failed"
     except Exception as e:
         print("users_routes _persist:", e)
@@ -64,7 +62,7 @@ def _norm_perms(raw) -> set:
 
 
 def _reload_from_supabase() -> tuple:
-    """Force hydrate from Supabase. Returns (count, error_message)."""
+    """Force hydrate from Supabase. Returns (count, error_message, sb_count)."""
     try:
         from app.user_store import hydrate_auth_users, load_users_supabase
         sb = load_users_supabase()
@@ -83,20 +81,14 @@ def register_users_routes(app, templates):
             kept.append(r)
             continue
         if path in ("/users", "/users/add") or (
-            isinstance(path, str) and path.startswith("/users/")
+            path and str(path).startswith("/users/")
         ):
             continue
         kept.append(r)
     app.router.routes[:] = kept
 
-    def _user(request: Request):
-        try:
-            return get_user_by_token(request.cookies.get(COOKIE))
-        except Exception:
-            return None
-
     def _require_admin(request: Request):
-        user = _user(request)
+        user = get_user_by_token(request.cookies.get(COOKIE))
         if not user:
             return None
         role = (getattr(user, "role", "") or "").lower()
@@ -110,61 +102,42 @@ def register_users_routes(app, templates):
         return None
 
     def _ctx(user, message="", error=""):
-        # ALWAYS refresh from Supabase so all workers / restarts see the same users
         n_mem, err, n_sb = _reload_from_supabase()
         if err:
-            error = (error or "") + (" Reload error: " + err)
-
-        users = []
-        try:
-            users = list(list_users() or [])
-        except Exception as e:
-            print("list_users:", e)
-            error = (error or "") + (" list_users error: " + str(e))
-
-        for u in users:
-            try:
-                u.permissions = _norm_perms(getattr(u, "permissions", None))
-            except Exception:
-                try:
-                    u.permissions = set()
-                except Exception:
-                    pass
-
+            error = (error + " | " if error else "") + err
+        users = list_users()
         db_msg = ""
         try:
-            from app.db import status as db_status
-            st = db_status()
-            if not st.get("using_database"):
+            from app.user_store import _supabase_creds
+            url, key = _supabase_creds()
+            if not url or not key:
                 db_msg = " Warning: Supabase not connected — users may be lost on restart."
             else:
                 db_msg = " Supabase users: %d · Loaded in app: %d" % (n_sb, n_mem)
         except Exception:
             pass
-
         return {
             "current_user": user,
             "users": users,
             "roles": list(ROLES),
-            "section_perms": list(SECTION_PERMS),
-            "section_labels": dict(SECTION_LABELS),
-            "system_perms": list(SYSTEM_PERMS),
-            "perm_labels": dict(PERM_LABELS),
-            "message": ((message or "") + db_msg).strip(),
-            "error": error or "",
+            "section_labels": SECTION_LABELS,
+            "perm_labels": PERM_LABELS,
+            "system_perms": SYSTEM_PERMS,
+            "section_perms": SECTION_PERMS,
+            "message": message,
+            "error": error,
+            "db_msg": db_msg,
         }
 
-    def _tpl(request: Request, ctx: dict):
-        context = dict(ctx)
-        context.pop("request", None)
+    def _tpl(request, ctx):
         try:
-            return templates.TemplateResponse(request=request, name=TEMPLATE, context=context)
+            return templates.TemplateResponse(
+                request=request, name=TEMPLATE, context=ctx,
+            )
         except TypeError:
-            context["request"] = request
-            try:
-                return templates.TemplateResponse(TEMPLATE, context)
-            except TypeError:
-                return templates.TemplateResponse(TEMPLATE, context=context)
+            ctx = dict(ctx)
+            ctx["request"] = request
+            return templates.TemplateResponse(TEMPLATE, ctx)
 
     @app.get("/users", response_class=HTMLResponse)
     async def users_page(request: Request):
@@ -172,12 +145,7 @@ def register_users_routes(app, templates):
         if not user:
             return RedirectResponse("/login", 303)
         msg = (request.query_params.get("msg") or "").replace("+", " ")
-        try:
-            return _tpl(request, _ctx(user, message=msg))
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            return HTMLResponse("<h1>Users error</h1><pre>%s</pre><a href='/'>Home</a>" % e, status_code=500)
+        return _tpl(request, _ctx(user, message=msg))
 
     @app.post("/users/reload-from-supabase")
     @app.get("/users/reload-from-supabase")
@@ -187,7 +155,7 @@ def register_users_routes(app, templates):
             return RedirectResponse("/login", 303)
         n, err, n_sb = _reload_from_supabase()
         if err:
-            return RedirectResponse("/users?msg=Reload+error", 303)
+            return RedirectResponse("/users?msg=Reload+error:+" + err[:60].replace(" ", "+"), 303)
         return RedirectResponse(
             "/users?msg=Reloaded+%d+users+from+Supabase+(%d+rows)" % (n, n_sb),
             303,
@@ -205,7 +173,12 @@ def register_users_routes(app, templates):
         if not user:
             return RedirectResponse("/login", 303)
         try:
-            # Refresh first so username uniqueness matches Supabase
+            # Ensure persistence hooks are active
+            try:
+                from app.user_store import patch_auth_persistence
+                patch_auth_persistence()
+            except Exception:
+                pass
             _reload_from_supabase()
             new_u = auth_mod.create_user(
                 str(username).strip(),
@@ -215,12 +188,23 @@ def register_users_routes(app, templates):
                 created_by=getattr(user, "username", "") or "",
             )
             status = _persist(new_u)
-            # Force reload so list includes Tester even on another code path
-            _reload_from_supabase()
-            msg = "User+created"
-            if status == "saved_to_supabase":
-                msg = "User+created+and+saved+to+Supabase"
-            return RedirectResponse("/users?msg=" + msg, 303)
+            if status in ("saved_to_supabase", "saved"):
+                _reload_from_supabase()
+                msg = "User+created+and+saved+to+Supabase" if status == "saved_to_supabase" else "User+created+(local)"
+                return RedirectResponse("/users?msg=" + msg, 303)
+            try:
+                from app.user_store import last_save_error
+                detail = last_save_error() or status
+            except Exception:
+                detail = status
+            return _tpl(
+                request,
+                _ctx(
+                    user,
+                    message="User created in session but NOT saved to Supabase.",
+                    error="Supabase save failed: " + str(detail)[:200],
+                ),
+            )
         except Exception as e:
             return _tpl(request, _ctx(user, error=str(e)))
 
@@ -250,7 +234,17 @@ def register_users_routes(app, templates):
                 kwargs["password"] = password.strip()
             updated = auth_mod.update_user(uid, **kwargs)
             if updated:
-                _persist(updated)
+                st = _persist(updated)
+                if st not in ("saved_to_supabase", "saved"):
+                    try:
+                        from app.user_store import last_save_error
+                        detail = last_save_error() or st
+                    except Exception:
+                        detail = st
+                    return _tpl(
+                        request,
+                        _ctx(user, error="Update saved in session but Supabase failed: " + str(detail)[:160]),
+                    )
             _reload_from_supabase()
             return RedirectResponse("/users?msg=User+updated", 303)
         except Exception as e:
@@ -275,5 +269,5 @@ def register_users_routes(app, templates):
         except Exception as e:
             return _tpl(request, _ctx(user, error=str(e)))
 
-    print("users_routes: /users with Supabase reload on every list")
+    print("users_routes: create persists to Supabase; no wipe on failed save")
     return True
