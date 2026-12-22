@@ -65,21 +65,21 @@
     </a>
     {% endif %}
     {% if u and (u.has('sec_fractionation') or u.has('calculate') or u.role in ['developer','admin']) %}
-    <a class="home-card card-rose" href="/fractionation">
+    <a class="home-card card-orange" href="/fractionation">
       <h2>Fractionation pattern</h2>
-      <p>Solve fractions for a target BED.</p>
+      <p>Same BED, different schedules.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_eqsquare') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-lime" href="/eqsquare">
       <h2>Equivalent square</h2>
-      <p>Field size calculator.</p>
+      <p>Field size conversion.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_mu') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-emerald" href="/mu">
       <h2>MU calculator</h2>
-      <p>Photon and electron MU estimates.</p>
+      <p>Photon and electron MU.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_units') or u.has('calculate') or u.role in ['developer','admin']) %}
@@ -156,6 +156,12 @@
     <a class="home-card card-rose" href="/users">
       <h2>Users</h2>
       <p>Roles and access rights.</p>
+    </a>
+    {% endif %}
+    {% if u and u.role == 'developer' %}
+    <a class="home-card card-rose" href="/audit-log">
+      <h2>Audit log</h2>
+      <p>Logins, page visits, and changes (developer only).</p>
     </a>
     {% endif %}
   </div>
