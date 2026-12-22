@@ -1,4 +1,4 @@
-"""User directory — always refresh from Supabase before listing."""
+"""User directory — edit settings at /users/{id}/update."""
 from __future__ import annotations
 
 from fastapi import Request, Form
@@ -39,30 +39,29 @@ def _persist(user) -> str:
         return "persist_error"
 
 
-def _norm_perms(raw) -> set:
-    if raw is None:
-        return set()
-    if isinstance(raw, set):
-        return {str(x) for x in raw}
-    if isinstance(raw, (list, tuple)):
-        return {str(x) for x in raw}
-    if isinstance(raw, str):
-        try:
-            import json
-            parsed = json.loads(raw)
-            if isinstance(parsed, list):
-                return {str(x) for x in parsed}
-        except Exception:
-            pass
-        return {raw} if raw else set()
+def _collect_perms(form) -> set:
+    """Read checkboxes named perm_<key> or multi permissions."""
+    perms = set()
     try:
-        return {str(x) for x in raw}
+        items = list(form.multi_items()) if hasattr(form, "multi_items") else []
     except Exception:
-        return set()
+        items = []
+    if not items:
+        try:
+            items = [(k, form.get(k)) for k in form.keys()]
+        except Exception:
+            items = []
+    for k, v in items:
+        key = str(k or "")
+        val = str(v or "")
+        if key.startswith("perm_") and val in ("1", "on", "true", "True", "yes"):
+            perms.add(key[5:])  # strip perm_
+        elif key == "permissions" and val:
+            perms.add(val)
+    return perms
 
 
 def _reload_from_supabase() -> tuple:
-    """Force hydrate from Supabase. Returns (count, error_message, sb_count)."""
     try:
         from app.user_store import hydrate_auth_users, load_users_supabase
         sb = load_users_supabase()
@@ -122,7 +121,9 @@ def register_users_routes(app, templates):
             "roles": list(ROLES),
             "section_labels": SECTION_LABELS,
             "perm_labels": PERM_LABELS,
+            "task_labels": PERM_LABELS,
             "system_perms": SYSTEM_PERMS,
+            "task_perms": SYSTEM_PERMS,
             "section_perms": SECTION_PERMS,
             "message": message,
             "error": error,
@@ -173,7 +174,6 @@ def register_users_routes(app, templates):
         if not user:
             return RedirectResponse("/login", 303)
         try:
-            # Ensure persistence hooks are active
             try:
                 from app.user_store import patch_auth_persistence
                 patch_auth_persistence()
@@ -208,8 +208,7 @@ def register_users_routes(app, templates):
         except Exception as e:
             return _tpl(request, _ctx(user, error=str(e)))
 
-    @app.post("/users/{uid}/edit")
-    async def users_edit(request: Request, uid: str):
+    async def _users_update(request: Request, uid: str):
         user = _require_admin(request)
         if not user:
             return RedirectResponse("/login", 303)
@@ -218,39 +217,50 @@ def register_users_routes(app, templates):
             full_name = str(form.get("full_name") or "")
             role = str(form.get("role") or "physicist")
             password = str(form.get("password") or "")
-            active = str(form.get("active") or "") in ("1", "on", "true", "True")
-            if hasattr(form, "getlist"):
-                perms = form.getlist("permissions")
-            else:
-                raw = form.get("permissions")
-                perms = raw if isinstance(raw, list) else ([raw] if raw else [])
+            active_raw = str(form.get("active") or "1")
+            active = active_raw in ("1", "on", "true", "True", "yes")
+            perms = _collect_perms(form)
             kwargs = {
                 "full_name": full_name,
                 "role": role,
                 "active": active,
-                "permissions": _norm_perms(perms),
+                "permissions": perms,
             }
             if password.strip():
                 kwargs["password"] = password.strip()
             updated = auth_mod.update_user(uid, **kwargs)
-            if updated:
-                st = _persist(updated)
-                if st not in ("saved_to_supabase", "saved"):
-                    try:
-                        from app.user_store import last_save_error
-                        detail = last_save_error() or st
-                    except Exception:
-                        detail = st
-                    return _tpl(
-                        request,
-                        _ctx(user, error="Update saved in session but Supabase failed: " + str(detail)[:160]),
-                    )
+            if not updated:
+                return _tpl(request, _ctx(user, error="User not found"))
+            st = _persist(updated)
+            if st not in ("saved_to_supabase", "saved"):
+                try:
+                    from app.user_store import last_save_error
+                    detail = last_save_error() or st
+                except Exception:
+                    detail = st
+                return _tpl(
+                    request,
+                    _ctx(
+                        user,
+                        message="Settings updated in session.",
+                        error="Supabase save failed: " + str(detail)[:160],
+                    ),
+                )
             _reload_from_supabase()
-            return RedirectResponse("/users?msg=User+updated", 303)
+            return RedirectResponse("/users?msg=User+settings+saved", 303)
         except Exception as e:
             import traceback
             traceback.print_exc()
             return _tpl(request, _ctx(user, error=str(e)))
+
+    # Template posts to /update — also keep /edit alias
+    @app.post("/users/{uid}/update")
+    async def users_update(request: Request, uid: str):
+        return await _users_update(request, uid)
+
+    @app.post("/users/{uid}/edit")
+    async def users_edit(request: Request, uid: str):
+        return await _users_update(request, uid)
 
     @app.post("/users/{uid}/delete")
     async def users_delete(request: Request, uid: str):
@@ -269,5 +279,5 @@ def register_users_routes(app, templates):
         except Exception as e:
             return _tpl(request, _ctx(user, error=str(e)))
 
-    print("users_routes: create persists to Supabase; no wipe on failed save")
+    print("users_routes: /users/{id}/update + /edit registered")
     return True
