@@ -1,96 +1,150 @@
-"""Audit log — who changed what and when (memory + optional Supabase)."""
+"""Application audit log: logins, page visits, changes."""
 from __future__ import annotations
 
 import json
+import os
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
-TABLE = "audit_log"
-_mem: List[dict] = []
-_loaded = False
-
-
-def _path() -> Optional[Path]:
-    for p in (Path("/tmp/dosepro_audit"), Path(__file__).resolve().parent / "data"):
-        try:
-            p.mkdir(parents=True, exist_ok=True)
-            return p / "audit_log.json"
-        except Exception:
-            continue
-    return None
+_LAST_ERROR = ""
+_TABLE = "audit_log"
+_MAX_LOCAL = 2000
+_LOCAL = Path("/tmp/dosepro_audit.json")
 
 
-def _load():
-    global _loaded, _mem
-    if _loaded:
-        return
-    path = _path()
-    if path and path.exists():
-        try:
-            data = json.loads(path.read_text())
-            if isinstance(data, list):
-                _mem = data
-        except Exception as e:
-            print("audit_log load:", e)
-    _loaded = True
+def last_error() -> str:
+    return _LAST_ERROR or ""
 
 
-def _save():
-    path = _path()
-    if not path:
-        return
-    try:
-        path.write_text(json.dumps(_mem[:2000], indent=2, default=str))
-    except Exception as e:
-        print("audit_log save:", e)
+def _creds() -> Tuple[str, str]:
+    url = (
+        os.environ.get("SUPABASE_URL")
+        or os.environ.get("NEXT_PUBLIC_SUPABASE_URL")
+        or ""
+    ).strip().rstrip("/")
+    key = (
+        os.environ.get("SUPABASE_KEY")
+        or os.environ.get("SUPABASE_SERVICE_KEY")
+        or os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+        or os.environ.get("SUPABASE_ANON_KEY")
+        or ""
+    ).strip()
+    return url, key
 
 
-def log_action(
-    actor: str,
-    action: str,
-    entity: str,
-    entity_id: str = "",
-    detail: str = "",
-) -> dict:
-    _load()
-    row = {
-        "id": "aud" + uuid.uuid4().hex[:10],
-        "ts": datetime.utcnow().isoformat() + "Z",
-        "actor": actor or "",
-        "action": action or "",
-        "entity": entity or "",
-        "entity_id": entity_id or "",
-        "detail": (detail or "")[:500],
+def _http(method: str, endpoint: str, key: str, body=None, prefer: str = ""):
+    import urllib.request
+    import urllib.error
+
+    headers = {
+        "apikey": key,
+        "Authorization": "Bearer " + key,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
     }
+    if prefer:
+        headers["Prefer"] = prefer
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(endpoint, data=data, headers=headers, method=method)
     try:
-        from app.db import use_db, sb_insert
-        if use_db():
-            sb_insert(TABLE, row)
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            return int(resp.status), resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as e:
+        try:
+            raw = e.read().decode("utf-8", errors="replace")
+        except Exception:
+            raw = str(e)
+        return int(e.code or 0), raw
     except Exception as e:
-        print("audit_log supabase:", e)
-    _mem.insert(0, row)
-    _save()
-    return row
+        return 0, str(e)
 
 
-def list_audit(limit: int = 200, entity: str = "") -> List[dict]:
-    _load()
-    rows = list(_mem)
+def _append_local(row: dict) -> None:
     try:
-        from app.db import use_db, sb_select
-        if use_db():
-            db = sb_select(TABLE, order="ts", desc=True) or []
-            if db:
-                # merge unique by id
-                seen = {r.get("id") for r in rows}
-                for r in db:
-                    if r.get("id") not in seen:
-                        rows.append(r)
+        rows = []
+        if _LOCAL.exists():
+            rows = json.loads(_LOCAL.read_text(encoding="utf-8") or "[]")
+            if not isinstance(rows, list):
+                rows = []
+        rows.insert(0, row)
+        rows = rows[:_MAX_LOCAL]
+        _LOCAL.parent.mkdir(parents=True, exist_ok=True)
+        _LOCAL.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+    except Exception as e:
+        print("audit_log local:", e)
+
+
+def log_event(
+    action: str,
+    *,
+    username: str = "",
+    role: str = "",
+    path: str = "",
+    method: str = "",
+    detail: str = "",
+    ip: str = "",
+) -> None:
+    """Fire-and-forget style log (never raises to caller)."""
+    global _LAST_ERROR
+    try:
+        row = {
+            "id": uuid.uuid4().hex,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "username": (username or "")[:80],
+            "role": (role or "")[:40],
+            "action": (action or "event")[:80],
+            "path": (path or "")[:200],
+            "method": (method or "")[:12],
+            "detail": (detail or "")[:500],
+            "ip": (ip or "")[:80],
+        }
+        _append_local(row)
+        url, key = _creds()
+        if not url or not key:
+            return
+        st, raw = _http(
+            "POST",
+            url + "/rest/v1/" + _TABLE,
+            key,
+            body=row,
+            prefer="return=minimal",
+        )
+        if st < 200 or st >= 300:
+            _LAST_ERROR = "POST audit_log %s: %s" % (st, (raw or "")[:200])
+            # ignore missing table quietly after one print
+            if st not in (404,):
+                print("audit_log:", _LAST_ERROR)
+    except Exception as e:
+        _LAST_ERROR = str(e)
+        print("audit_log:", e)
+
+
+def list_events(limit: int = 200) -> List[dict]:
+    global _LAST_ERROR
+    url, key = _creds()
+    if url and key:
+        endpoint = (
+            url + "/rest/v1/" + _TABLE
+            + "?select=*&order=created_at.desc&limit=" + str(int(limit))
+        )
+        st, raw = _http("GET", endpoint, key)
+        if 200 <= st < 300:
+            try:
+                data = json.loads(raw) if raw else []
+                if isinstance(data, list):
+                    return data
+            except Exception as e:
+                _LAST_ERROR = str(e)
+        else:
+            _LAST_ERROR = "GET %s: %s" % (st, (raw or "")[:200])
+    # fallback local
+    try:
+        if _LOCAL.exists():
+            rows = json.loads(_LOCAL.read_text(encoding="utf-8") or "[]")
+            if isinstance(rows, list):
+                return rows[:limit]
     except Exception:
         pass
-    if entity:
-        rows = [r for r in rows if (r.get("entity") or "") == entity]
-    rows.sort(key=lambda r: r.get("ts") or "", reverse=True)
-    return rows[:limit]
+    return []
