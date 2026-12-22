@@ -1,8 +1,8 @@
-"""User directory — edit settings at /users/{id}/update."""
+"""User directory — create/edit without wiping failed Supabase saves."""
 from __future__ import annotations
 
 from fastapi import Request, Form
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse
 
 from app import auth as auth_mod
 from app.auth import (
@@ -22,7 +22,7 @@ SYSTEM_PERMS = [
     PERM_ADMIN_PANEL,
 ]
 SECTION_PERMS = list(ALL_SECTION_PERMS)
-_KEEP_PATHS = {"/users-db-status", "/users/sync-to-supabase", "/users/reload-from-supabase"}
+_KEEP_PATHS = {"/users-db-status", "/users/sync-to-supabase", "/users/reload-from-supabase", "/users/test-write"}
 
 
 def _persist(user) -> str:
@@ -31,16 +31,13 @@ def _persist(user) -> str:
         ok = persist_user(user)
         if ok:
             return "saved_to_supabase"
-        err = last_save_error()
-        print("users_routes _persist failed:", err)
-        return "supabase_save_failed"
+        return "supabase_save_failed:" + (last_save_error() or "unknown")
     except Exception as e:
         print("users_routes _persist:", e)
-        return "persist_error"
+        return "persist_error:" + str(e)
 
 
 def _collect_perms(form) -> set:
-    """Read checkboxes named perm_<key> or multi permissions."""
     perms = set()
     try:
         items = list(form.multi_items()) if hasattr(form, "multi_items") else []
@@ -55,7 +52,7 @@ def _collect_perms(form) -> set:
         key = str(k or "")
         val = str(v or "")
         if key.startswith("perm_") and val in ("1", "on", "true", "True", "yes"):
-            perms.add(key[5:])  # strip perm_
+            perms.add(key[5:])
         elif key == "permissions" and val:
             perms.add(val)
     return perms
@@ -100,19 +97,26 @@ def register_users_routes(app, templates):
             pass
         return None
 
-    def _ctx(user, message="", error=""):
-        n_mem, err, n_sb = _reload_from_supabase()
-        if err:
-            error = (error + " | " if error else "") + err
+    def _ctx(user, message="", error="", do_reload=True):
+        if do_reload:
+            n_mem, err, n_sb = _reload_from_supabase()
+            if err:
+                error = (error + " | " if error else "") + err
+        else:
+            n_mem = len(list_users())
+            n_sb = 0
         users = list_users()
         db_msg = ""
         try:
-            from app.user_store import _supabase_creds
+            from app.user_store import _supabase_creds, last_save_error
             url, key = _supabase_creds()
             if not url or not key:
-                db_msg = " Warning: Supabase not connected — users may be lost on restart."
+                db_msg = " Warning: Supabase not connected."
             else:
                 db_msg = " Supabase users: %d · Loaded in app: %d" % (n_sb, n_mem)
+            le = last_save_error()
+            if le and not error:
+                error = "Last Supabase write: " + le[:240]
         except Exception:
             pass
         return {
@@ -158,8 +162,7 @@ def register_users_routes(app, templates):
         if err:
             return RedirectResponse("/users?msg=Reload+error:+" + err[:60].replace(" ", "+"), 303)
         return RedirectResponse(
-            "/users?msg=Reloaded+%d+users+from+Supabase+(%d+rows)" % (n, n_sb),
-            303,
+            "/users?msg=Reloaded+%d+users+(%d+in+Supabase)" % (n, n_sb), 303,
         )
 
     @app.post("/users/add")
@@ -179,34 +182,45 @@ def register_users_routes(app, templates):
                 patch_auth_persistence()
             except Exception:
                 pass
-            _reload_from_supabase()
+
+            uname = str(username).strip().lower()
+            if not uname:
+                return _tpl(request, _ctx(user, error="Username is required", do_reload=False))
+            if not str(password):
+                return _tpl(request, _ctx(user, error="Password is required", do_reload=False))
+
+            # Do NOT reload before create — keeps in-memory list stable
             new_u = auth_mod.create_user(
-                str(username).strip(),
+                uname,
                 str(password),
-                str(full_name).strip() or str(username).strip(),
+                str(full_name).strip() or uname,
                 str(role).strip() or "physicist",
                 created_by=getattr(user, "username", "") or "",
             )
+            # create_user may already persist via patch; call again for certainty
             status = _persist(new_u)
-            if status in ("saved_to_supabase", "saved"):
+            if status == "saved_to_supabase":
                 _reload_from_supabase()
-                msg = "User+created+and+saved+to+Supabase" if status == "saved_to_supabase" else "User+created+(local)"
-                return RedirectResponse("/users?msg=" + msg, 303)
+                return RedirectResponse("/users?msg=User+created+and+saved+to+Supabase", 303)
+
+            # Keep user visible: do not reload from Supabase (would drop them)
+            detail = status
             try:
                 from app.user_store import last_save_error
                 detail = last_save_error() or status
             except Exception:
-                detail = status
+                pass
             return _tpl(
                 request,
                 _ctx(
                     user,
-                    message="User created in session but NOT saved to Supabase.",
-                    error="Supabase save failed: " + str(detail)[:200],
+                    message="User created in app (local). Supabase write failed — see error.",
+                    error=str(detail)[:400],
+                    do_reload=False,  # critical: keep new user on screen
                 ),
             )
         except Exception as e:
-            return _tpl(request, _ctx(user, error=str(e)))
+            return _tpl(request, _ctx(user, error=str(e), do_reload=False))
 
     async def _users_update(request: Request, uid: str):
         user = _require_admin(request)
@@ -230,9 +244,9 @@ def register_users_routes(app, templates):
                 kwargs["password"] = password.strip()
             updated = auth_mod.update_user(uid, **kwargs)
             if not updated:
-                return _tpl(request, _ctx(user, error="User not found"))
+                return _tpl(request, _ctx(user, error="User not found", do_reload=False))
             st = _persist(updated)
-            if st not in ("saved_to_supabase", "saved"):
+            if st != "saved_to_supabase":
                 try:
                     from app.user_store import last_save_error
                     detail = last_save_error() or st
@@ -242,8 +256,9 @@ def register_users_routes(app, templates):
                     request,
                     _ctx(
                         user,
-                        message="Settings updated in session.",
-                        error="Supabase save failed: " + str(detail)[:160],
+                        message="Settings updated in app.",
+                        error="Supabase: " + str(detail)[:300],
+                        do_reload=False,
                     ),
                 )
             _reload_from_supabase()
@@ -251,9 +266,8 @@ def register_users_routes(app, templates):
         except Exception as e:
             import traceback
             traceback.print_exc()
-            return _tpl(request, _ctx(user, error=str(e)))
+            return _tpl(request, _ctx(user, error=str(e), do_reload=False))
 
-    # Template posts to /update — also keep /edit alias
     @app.post("/users/{uid}/update")
     async def users_update(request: Request, uid: str):
         return await _users_update(request, uid)
@@ -277,7 +291,45 @@ def register_users_routes(app, templates):
             _reload_from_supabase()
             return RedirectResponse("/users?msg=User+deleted", 303)
         except Exception as e:
-            return _tpl(request, _ctx(user, error=str(e)))
+            return _tpl(request, _ctx(user, error=str(e), do_reload=False))
 
-    print("users_routes: /users/{id}/update + /edit registered")
+    @app.get("/users/test-write")
+    async def users_test_write(request: Request):
+        """Developer diagnostic: try writing a throwaway row and report the error."""
+        user = _require_admin(request)
+        if not user:
+            return RedirectResponse("/login", 303)
+        from app.user_store import save_user_supabase, last_save_error, load_users_supabase, _supabase_creds
+        import uuid
+
+        class _T:
+            pass
+
+        t = _T()
+        t.id = "test-" + uuid.uuid4().hex[:8]
+        t.username = "zz_test_write"
+        t.full_name = "Test Write"
+        t.role = "observer"
+        t.password_hash = "x"
+        t.salt = "y"
+        t.active = True
+        t.permissions = set()
+        t.created_by = "test"
+
+        ok = save_user_supabase(t)
+        url, key = _supabase_creds()
+        return JSONResponse({
+            "write_ok": ok,
+            "last_error": last_save_error(),
+            "supabase_url_set": bool(url),
+            "key_prefix": (key[:8] + "…") if key else "",
+            "key_looks_like_service_role": "service_role" in key or (len(key) > 100),
+            "supabase_count": len(load_users_supabase() or []),
+            "hint": (
+                "If write_ok is false: run SQL policy allow_all_app_users "
+                "and/or set SUPABASE_KEY to service_role key on Render."
+            ),
+        })
+
+    print("users_routes: create keeps local user + test-write")
     return True

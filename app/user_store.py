@@ -1,17 +1,13 @@
-"""Persistent user store: Supabase REST + JSON backup."""
+"""Persistent user store: Supabase REST + JSON backup in /tmp."""
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Tuple
 
-_DATA_DIRS = [
-    Path(__file__).resolve().parent / "data",
-    Path("/tmp/dosepro"),
-]
-_JSON_NAME = "app_users.json"
 _LAST_SAVE_ERROR = ""
+_JSON_PATH = Path("/tmp/dosepro_app_users.json")
 
 
 def last_save_error() -> str:
@@ -19,16 +15,13 @@ def last_save_error() -> str:
 
 
 def _json_path() -> Path:
-    for d in _DATA_DIRS:
-        try:
-            d.mkdir(parents=True, exist_ok=True)
-            p = d / _JSON_NAME
-            if not p.exists():
-                p.write_text("[]", encoding="utf-8")
-            return p
-        except Exception:
-            continue
-    return Path("/tmp") / _JSON_NAME
+    try:
+        _JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
+        if not _JSON_PATH.exists():
+            _JSON_PATH.write_text("[]", encoding="utf-8")
+    except Exception as e:
+        print("json path:", e)
+    return _JSON_PATH
 
 
 def _user_to_dict(user) -> dict:
@@ -79,7 +72,7 @@ def save_user_json(user) -> None:
     out = []
     replaced = False
     for r in rows:
-        if r.get("id") == row["id"] or r.get("username") == row["username"]:
+        if r.get("id") == row["id"] or (r.get("username") or "").lower() == row["username"]:
             out.append(row)
             replaced = True
         else:
@@ -88,8 +81,9 @@ def save_user_json(user) -> None:
         out.append(row)
     try:
         _json_path().write_text(json.dumps(out, indent=2), encoding="utf-8")
+        print("save_user_json OK:", row["username"], "n=", len(out))
     except Exception as e:
-        print("save_user_json:", e)
+        print("save_user_json FAIL:", e)
 
 
 def _http_json(method: str, endpoint: str, key: str, body=None, prefer: str = ""):
@@ -121,7 +115,6 @@ def _http_json(method: str, endpoint: str, key: str, body=None, prefer: str = ""
 
 
 def save_user_supabase(user) -> bool:
-    """Upsert into public.app_users. Tries several payloads for schema/RLS issues."""
     global _LAST_SAVE_ERROR
     _LAST_SAVE_ERROR = ""
     url, key = _supabase_creds()
@@ -131,7 +124,6 @@ def save_user_supabase(user) -> bool:
         return False
 
     row = _user_to_dict(user)
-    # Minimal columns that match standard schema
     minimal = {
         "id": row["id"],
         "username": row["username"],
@@ -141,88 +133,69 @@ def save_user_supabase(user) -> bool:
         "salt": row["salt"],
         "active": row["active"],
     }
-    full = dict(minimal)
-    full["permissions"] = row.get("permissions") or []
-    if row.get("created_by"):
-        full["created_by"] = row["created_by"]
+    with_perms = dict(minimal)
+    with_perms["permissions"] = row.get("permissions") or []
 
     attempts = []
 
-    def attempt(label, method, endpoint, body, prefer):
+    def try_one(label, method, endpoint, body, prefer):
         st, raw = _http_json(method, endpoint, key, body=body, prefer=prefer)
-        attempts.append("%s→%s:%s" % (label, st, (raw or "")[:120]))
-        return 200 <= st < 300, st, raw
+        snippet = (raw or "")[:180].replace("\n", " ")
+        attempts.append("%s→%s %s" % (label, st, snippet))
+        print("save attempt", label, st, snippet[:100])
+        return 200 <= st < 300
 
-    for body in (full, minimal):
-        # Upsert on primary key id
-        ok, st, raw = attempt(
-            "POST on_conflict=id",
+    for body in (with_perms, minimal):
+        if try_one(
+            "upsert-id",
             "POST",
             url + "/rest/v1/app_users?on_conflict=id",
             body,
             "resolution=merge-duplicates,return=representation",
-        )
-        if ok:
+        ):
             print("save_user_supabase OK:", row["username"])
             return True
-
-        # Upsert on unique username
-        ok, st, raw = attempt(
-            "POST on_conflict=username",
+        if try_one(
+            "upsert-username",
             "POST",
             url + "/rest/v1/app_users?on_conflict=username",
             body,
             "resolution=merge-duplicates,return=representation",
-        )
-        if ok:
-            print("save_user_supabase OK username:", row["username"])
+        ):
+            print("save_user_supabase OK:", row["username"])
             return True
-
-        # Plain insert
-        ok, st, raw = attempt(
-            "POST insert",
+        if try_one(
+            "insert",
             "POST",
             url + "/rest/v1/app_users",
             body,
             "return=representation",
-        )
-        if ok:
+        ):
             print("save_user_supabase OK insert:", row["username"])
             return True
-
-        # PATCH by id
-        ok, st, raw = attempt(
-            "PATCH id",
+        if try_one(
+            "patch-id",
             "PATCH",
             url + "/rest/v1/app_users?id=eq." + body["id"],
             body,
             "return=minimal",
-        )
-        if ok:
-            print("save_user_supabase OK patch id:", row["username"])
+        ):
+            print("save_user_supabase OK patch:", row["username"])
             return True
 
-        # PATCH by username
-        ok, st, raw = attempt(
-            "PATCH username",
-            "PATCH",
-            url + "/rest/v1/app_users?username=eq." + body["username"],
-            body,
-            "return=minimal",
-        )
-        if ok:
-            print("save_user_supabase OK patch user:", row["username"])
-            return True
-
-    # Detect RLS
-    joined = " | ".join(attempts[-6:])
+    joined = " | ".join(attempts[-4:])
     if "42501" in joined or "row-level security" in joined.lower():
         _LAST_SAVE_ERROR = (
-            "RLS blocked write. Run SQL policy on app_users OR set SUPABASE_KEY to service_role key. "
-            + joined[:200]
+            "RLS blocked write. Run allow_all_app_users policy OR set SUPABASE_KEY=service_role. "
+            + joined
+        )
+    elif "23514" in joined or "check constraint" in joined.lower():
+        _LAST_SAVE_ERROR = (
+            "Role check constraint rejected this role. Run SQL to drop app_users_role_check. "
+            + joined
         )
     else:
-        _LAST_SAVE_ERROR = joined[:400] or "unknown write failure"
+        _LAST_SAVE_ERROR = joined or "unknown write failure"
     print("save_user_supabase FAILED:", row["username"], _LAST_SAVE_ERROR)
     return False
 
@@ -231,10 +204,9 @@ def load_users_supabase() -> List[dict]:
     url, key = _supabase_creds()
     if not url or not key:
         return []
-    endpoint = url + "/rest/v1/app_users?select=*&order=username.asc"
-    status, raw = _http_json("GET", endpoint, key)
-    if status < 200 or status >= 300:
-        print("load_users_supabase:", status, (raw or "")[:300])
+    st, raw = _http_json("GET", url + "/rest/v1/app_users?select=*&order=username.asc", key)
+    if st < 200 or st >= 300:
+        print("load_users_supabase:", st, (raw or "")[:200])
         return []
     try:
         data = json.loads(raw) if raw else []
@@ -248,21 +220,22 @@ def delete_user_supabase(user_id: str) -> bool:
     url, key = _supabase_creds()
     if not url or not key or not user_id:
         return False
-    status, raw = _http_json(
+    st, _ = _http_json(
         "DELETE",
         url + "/rest/v1/app_users?id=eq." + str(user_id),
         key,
         prefer="return=minimal",
     )
-    return 200 <= status < 300
+    return 200 <= st < 300
 
 
 def persist_user(user) -> bool:
-    ok = save_user_supabase(user)
+    # Always keep a local copy so UI does not lose the user if Supabase fails
     try:
         save_user_json(user)
-    except Exception:
-        pass
+    except Exception as e:
+        print("persist_user json:", e)
+    ok = save_user_supabase(user)
     if ok:
         print("persist_user: %s → Supabase + JSON" % user.username)
     else:
@@ -280,7 +253,7 @@ def remove_user(user_id: str) -> None:
 
 
 def load_all_user_rows() -> List[dict]:
-    """Prefer Supabase; merge any JSON-only users so local creates are not lost."""
+    """Merge Supabase + JSON + keep both."""
     sb = load_users_supabase() or []
     js = load_users_json() or []
     by_user = {}
@@ -290,8 +263,11 @@ def load_all_user_rows() -> List[dict]:
             by_user[u] = r
     for r in js:
         u = (r.get("username") or "").strip().lower()
-        if u and u not in by_user:
-            by_user[u] = r  # JSON-only (not yet in Supabase)
+        if not u:
+            continue
+        # Prefer Supabase row when both exist; keep JSON-only users
+        if u not in by_user:
+            by_user[u] = r
     rows = list(by_user.values())
     print("load_all_user_rows: %d (sb=%d json=%d)" % (len(rows), len(sb), len(js)))
     return rows
@@ -315,16 +291,13 @@ def _row_to_user(r: dict):
     if not username:
         raise ValueError("row missing username")
 
-    password_hash = str(r.get("password_hash") or "!")
-    salt = str(r.get("salt") or "0")
-
     return auth.User(
         id=uid,
         username=username,
         full_name=str(r.get("full_name") or username),
         role=str(r.get("role") or "observer"),
-        password_hash=password_hash,
-        salt=salt,
+        password_hash=str(r.get("password_hash") or "!"),
+        salt=str(r.get("salt") or "0"),
         active=bool(r.get("active", True)),
         permissions=set(str(p) for p in perms),
         created_at=str(r.get("created_at") or ""),
@@ -340,6 +313,10 @@ def hydrate_auth_users() -> int:
         print("hydrate_auth_users: no rows")
         return 0
 
+    # Merge into memory instead of wiping when possible — keep in-session creates
+    existing = dict(auth._USERS)
+    existing_by_name = dict(auth._BY_USERNAME)
+
     auth._USERS.clear()
     auth._BY_USERNAME.clear()
     loaded = 0
@@ -351,23 +328,30 @@ def hydrate_auth_users() -> int:
             loaded += 1
         except Exception as e:
             print("hydrate skip:", e)
+
+    # Re-add memory-only users not present in store yet
+    for uid, u in existing.items():
+        un = getattr(u, "username", "") or ""
+        if un and un not in auth._BY_USERNAME:
+            auth._USERS[uid] = u
+            auth._BY_USERNAME[un] = uid
+            loaded += 1
+            print("hydrate keep memory user:", un)
+
     print("hydrate_auth_users: loaded %d" % loaded)
     return loaded
 
 
 def sync_all_memory_users_to_supabase() -> dict:
-    """Push memory + JSON users into Supabase."""
     from app import auth
 
     saved = 0
     failed = []
-    # Memory users
     for u in list(auth._USERS.values()):
         if persist_user(u):
             saved += 1
         else:
-            failed.append(u.username + ":" + (last_save_error()[:40] or "fail"))
-    # JSON-only users not in memory
+            failed.append("%s:%s" % (u.username, (last_save_error() or "fail")[:50]))
     mem_names = {u.username for u in auth._USERS.values()}
     for r in load_users_json():
         un = (r.get("username") or "").strip().lower()
@@ -377,17 +361,16 @@ def sync_all_memory_users_to_supabase() -> dict:
             u = _row_to_user(r)
             if persist_user(u):
                 saved += 1
-                # also load into memory
                 auth._USERS[u.id] = u
                 auth._BY_USERNAME[u.username] = u.id
             else:
-                failed.append(un + ":" + (last_save_error()[:40] or "fail"))
+                failed.append("%s:%s" % (un, (last_save_error() or "fail")[:50]))
         except Exception as e:
-            failed.append(un + ":" + str(e)[:40])
+            failed.append("%s:%s" % (un, str(e)[:40]))
     return {
         "saved_count": saved,
         "failed_count": len(failed),
-        "failed": failed[:8],
+        "failed": failed[:10],
         "last_error": last_save_error(),
     }
 
@@ -432,4 +415,4 @@ def patch_auth_persistence() -> None:
     auth.update_user = update_user
     auth.delete_user = delete_user
     auth._persistence_patched = True
-    print("patch_auth_persistence: create/update/delete → Supabase")
+    print("patch_auth_persistence: ON")
