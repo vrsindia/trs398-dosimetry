@@ -62,7 +62,6 @@ try:
 except Exception as e:
     print("fix_utils FAILED:", e)
 
-# MUST run after fix_utils so /activity is not overwritten by the old handler
 try:
     from app.boot_activity import install as install_activity
     install_activity(app, templates)
@@ -113,6 +112,13 @@ try:
     print("brachy_merge OK")
 except Exception as e:
     print("brachy_merge:", e)
+
+try:
+    from app.boot_audit import install as install_audit
+    install_audit(app, templates)
+    print("audit_routes OK")
+except Exception as e:
+    print("audit_routes:", e)
 
 
 async def _do_generate_pdf(
@@ -232,3 +238,9 @@ def _startup_rebind():
         print("brachy_merge startup OK")
     except Exception as e:
         print("brachy_merge startup:", e)
+    try:
+        from app.boot_audit import install as install_audit
+        install_audit(app, templates)
+        print("audit startup OK")
+    except Exception as e:
+        print("audit startup:", e)
