@@ -61,11 +61,6 @@ def _install_extras(app, templates=None):
     except Exception as e:
         print("force_utils: repo_detector_patch:", e)
     try:
-        from app.audit_hooks import install as install_audit
-        install_audit()
-    except Exception as e:
-        print("force_utils: audit_hooks:", e)
-    try:
         from app.user_sync_routes import register_user_sync_routes
         register_user_sync_routes(app)
         print("force_utils: user_sync_routes OK")
@@ -152,6 +147,12 @@ def _install_extras(app, templates=None):
         print("force_utils: activity_calc_routes OK")
     except Exception as e:
         print("force_utils: activity_calc_routes:", e)
+    try:
+        from app.boot_audit import install as install_audit
+        install_audit(app, templates)
+        print("force_utils: boot_audit OK")
+    except Exception as e:
+        print("force_utils: boot_audit:", e)
 
 
 register_force_utils = _load()
