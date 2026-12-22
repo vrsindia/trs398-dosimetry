@@ -3,40 +3,62 @@
 {% block content %}
 <div class="page-header">
   <h1>Audit log</h1>
-  <p class="muted">Who changed machines, tolerances, users, QA templates, and when.</p>
+  <p class="muted">Developer registry: logins, page visits, and changes. Visible only to the developer role.</p>
 </div>
+
+{% if error %}<div class="alert alert-warning">{{ error }}</div>{% endif %}
+
 <form method="get" action="/audit-log" class="card form-card" style="margin-bottom:1rem">
-  <label>Entity filter
-    <select name="entity">
-      <option value="">All</option>
-      {% for e in ['machine','beam','tolerance','user','detector','qa_template','department','sync'] %}
-      <option value="{{ e }}" {% if entity==e %}selected{% endif %}>{{ e }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <div class="form-actions"><button type="submit" class="btn btn-primary">Filter</button></div>
+  <div class="grid-2">
+    <label>Entity filter
+      <select name="entity" onchange="this.form.submit()">
+        <option value="">All</option>
+        {% for e in ['login','page_view','change','user','machine','detector','tolerance','qa'] %}
+        <option value="{{ e }}" {% if entity == e %}selected{% endif %}>{{ e }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
 </form>
-<div class="card result-card">
-  {% if rows %}
-  <div style="overflow-x:auto">
+
+<div class="card result-card" style="overflow-x:auto">
   <table class="data-table">
-    <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Entity</th><th>ID</th><th>Detail</th></tr></thead>
-    <tbody>
-    {% for r in rows %}
+    <thead>
       <tr>
-        <td class="small">{{ r.ts }}</td>
-        <td>{{ r.actor }}</td>
-        <td>{{ r.action }}</td>
-        <td>{{ r.entity }}</td>
-        <td class="small"><code>{{ r.entity_id }}</code></td>
-        <td class="muted small">{{ r.detail }}</td>
+        <th>Time (UTC)</th>
+        <th>User</th>
+        <th>Role</th>
+        <th>Action</th>
+        <th>Path / entity</th>
+        <th>Detail</th>
+        <th>IP</th>
       </tr>
-    {% endfor %}
+    </thead>
+    <tbody>
+      {% for e in rows %}
+      <tr>
+        <td class="small">{{ (e.created_at or '')[:19]|replace('T',' ') }}</td>
+        <td>{{ e.username or '—' }}</td>
+        <td class="small">{{ e.role or '—' }}</td>
+        <td><span class="badge">{{ e.action or '—' }}</span></td>
+        <td class="small">{{ e.method or '' }} {{ e.path or '' }}{% if e.entity %} · {{ e.entity }}{% endif %}</td>
+        <td class="muted small">{{ e.detail or '' }}</td>
+        <td class="muted small">{{ e.ip or '' }}</td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="7" class="muted">
+          No events yet. Browse the app while signed in, then refresh this page.
+          If Supabase table is missing, run <code>app/supabase_audit_log.sql</code>.
+        </td>
+      </tr>
+      {% endfor %}
     </tbody>
   </table>
-  </div>
-  {% else %}
-  <p class="muted">No audit entries yet.</p>
-  {% endif %}
 </div>
+
+<p style="margin-top:1rem">
+  <a class="btn btn-secondary" href="/">Home</a>
+  <a class="btn btn-ghost" href="/audit-log.json">JSON</a>
+</p>
 {% endblock %}

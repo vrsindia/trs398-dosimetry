@@ -1,4 +1,6 @@
-"""Application audit log: logins, page visits, changes."""
+"""Application audit log: logins, page visits, changes.
+Compatible with feature_routes (log_action / list_audit) and middleware (log_event).
+"""
 from __future__ import annotations
 
 import json
@@ -85,8 +87,9 @@ def log_event(
     method: str = "",
     detail: str = "",
     ip: str = "",
+    entity: str = "",
+    entity_id: str = "",
 ) -> None:
-    """Fire-and-forget style log (never raises to caller)."""
     global _LAST_ERROR
     try:
         row = {
@@ -99,29 +102,60 @@ def log_event(
             "method": (method or "")[:12],
             "detail": (detail or "")[:500],
             "ip": (ip or "")[:80],
+            "entity": (entity or "")[:80],
+            "entity_id": (entity_id or "")[:80],
         }
         _append_local(row)
         url, key = _creds()
         if not url or not key:
             return
-        st, raw = _http(
-            "POST",
-            url + "/rest/v1/" + _TABLE,
-            key,
-            body=row,
-            prefer="return=minimal",
-        )
-        if st < 200 or st >= 300:
+        # Try with entity columns, then without
+        for body in (row, {k: v for k, v in row.items() if k not in ("entity", "entity_id")}):
+            st, raw = _http(
+                "POST",
+                url + "/rest/v1/" + _TABLE,
+                key,
+                body=body,
+                prefer="return=minimal",
+            )
+            if 200 <= st < 300:
+                return
             _LAST_ERROR = "POST audit_log %s: %s" % (st, (raw or "")[:200])
-            # ignore missing table quietly after one print
-            if st not in (404,):
-                print("audit_log:", _LAST_ERROR)
+        if _LAST_ERROR:
+            print("audit_log:", _LAST_ERROR)
     except Exception as e:
         _LAST_ERROR = str(e)
         print("audit_log:", e)
 
 
-def list_events(limit: int = 200) -> List[dict]:
+def log_action(
+    action: str,
+    *,
+    username: str = "",
+    role: str = "",
+    entity: str = "",
+    entity_id: str = "",
+    detail: str = "",
+    path: str = "",
+    method: str = "",
+    ip: str = "",
+    **kwargs,
+) -> None:
+    """Alias used by feature_routes / older code."""
+    log_event(
+        action,
+        username=username or kwargs.get("user", ""),
+        role=role,
+        path=path,
+        method=method,
+        detail=detail or kwargs.get("message", ""),
+        ip=ip,
+        entity=entity,
+        entity_id=str(entity_id or ""),
+    )
+
+
+def list_events(limit: int = 200, entity: str = "") -> List[dict]:
     global _LAST_ERROR
     url, key = _creds()
     if url and key:
@@ -129,6 +163,8 @@ def list_events(limit: int = 200) -> List[dict]:
             url + "/rest/v1/" + _TABLE
             + "?select=*&order=created_at.desc&limit=" + str(int(limit))
         )
+        if entity:
+            endpoint += "&entity=eq." + entity
         st, raw = _http("GET", endpoint, key)
         if 200 <= st < 300:
             try:
@@ -139,12 +175,18 @@ def list_events(limit: int = 200) -> List[dict]:
                 _LAST_ERROR = str(e)
         else:
             _LAST_ERROR = "GET %s: %s" % (st, (raw or "")[:200])
-    # fallback local
     try:
         if _LOCAL.exists():
             rows = json.loads(_LOCAL.read_text(encoding="utf-8") or "[]")
             if isinstance(rows, list):
+                if entity:
+                    rows = [r for r in rows if (r.get("entity") or "") == entity]
                 return rows[:limit]
     except Exception:
         pass
     return []
+
+
+def list_audit(limit: int = 200, entity: str = "") -> List[dict]:
+    """Alias for feature_routes."""
+    return list_events(limit=limit, entity=entity or "")
