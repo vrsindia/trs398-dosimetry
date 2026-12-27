@@ -93,7 +93,7 @@
     {% if u and (u.has('sec_nt_constraints') or u.has('calculate') or u.role in ['developer','admin']) %}
     <a class="home-card card-fuchsia" href="/nt-constraints">
       <h2>OAR constraints</h2>
-      <p>Planning limits by fractionation.</p>
+      <p>Planning limits by fractionation (view).</p>
     </a>
     {% endif %}
   </div>
@@ -118,6 +118,12 @@
     <a class="home-card card-amber" href="/tolerances">
       <h2>Tolerances</h2>
       <p>Output and QA limits.</p>
+    </a>
+    {% endif %}
+    {% if u and (u.has('sec_nt_constraints') or u.has('library_edit') or u.role in ['developer','admin']) %}
+    <a class="home-card card-fuchsia" href="/library/oar-constraints">
+      <h2>OAR constraints library</h2>
+      <p>Add and edit planning limits.</p>
     </a>
     {% endif %}
     {% if u and (u.has('sec_edit_checklist') or u.role in ['developer','admin','physicist']) %}
