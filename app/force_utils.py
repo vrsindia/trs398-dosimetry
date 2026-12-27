@@ -29,20 +29,27 @@ def _load():
     _orig = mod.register_force_utils
 
     def register_force_utils(app, templates=None):
+        # Sessions FIRST so every later route sees signed cookies
         try:
-            from app.auth_session_patch import install as install_sess
-            install_sess()
+            from app.boot_session import install as install_session
+            install_session(app, templates)
         except Exception as e:
-            print("force_utils: auth_session_patch:", e)
-        try:
-            from app.login_cookie_patch import install as install_cookie
-            install_cookie(app)
-        except Exception as e:
-            print("force_utils: login_cookie_patch:", e)
+            print("force_utils: boot_session:", e)
+            try:
+                from app.signed_session import install_auth_hooks
+                install_auth_hooks()
+            except Exception as e2:
+                print("force_utils: signed_session:", e2)
         try:
             _orig(app, templates)
         except TypeError:
             _orig(app)
+        # Re-install login AFTER core so we override core /login
+        try:
+            from app.boot_session import install as install_session
+            install_session(app, templates)
+        except Exception as e:
+            print("force_utils: boot_session rebind:", e)
         _install_extras(app, templates)
         return app
 
@@ -158,6 +165,12 @@ def _install_extras(app, templates=None):
         print("force_utils: boot_audit OK")
     except Exception as e:
         print("force_utils: boot_audit:", e)
+    # Login last again so nothing steals /login
+    try:
+        from app.boot_session import install as install_session
+        install_session(app, templates)
+    except Exception as e:
+        print("force_utils: boot_session final:", e)
 
 
 register_force_utils = _load()
