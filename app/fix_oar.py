@@ -1,4 +1,4 @@
-"""OAR constraints — multi-reference form support."""
+"""OAR constraints — view in Utilities; add/edit only from Libraries."""
 from __future__ import annotations
 
 import json
@@ -22,7 +22,6 @@ def _form_dict(form) -> dict:
         v = form.get(k)
         out[k] = "" if v is None else str(v)
 
-    # Build references list from JSON field and/or indexed fields
     refs = []
     raw = (out.get("references_json") or "").strip()
     if raw:
@@ -34,7 +33,6 @@ def _form_dict(form) -> dict:
             refs = []
 
     if not refs:
-        # Indexed fields: ref_title_0, ref_authors_0, ...
         i = 0
         while i < 20:
             t = (form.get("ref_title_%d" % i) or "").strip()
@@ -44,7 +42,6 @@ def _form_dict(form) -> dict:
             u = (form.get("ref_url_%d" % i) or "").strip()
             c = (form.get("ref_citation_%d" % i) or "").strip()
             if not any([t, a, y, d, u, c]):
-                # stop only after a few empty slots if we already have some
                 if i > 0 and i >= len(refs) + 2:
                     break
                 i += 1
@@ -69,7 +66,10 @@ def register_fix_oar(app, templates):
         "/nt-constraints", "/nt-constraints/add",
         "/nt-constraints/edit", "/nt-constraints/delete",
         "/nt-constraints-db-status",
-        "/nt-constraints/seed-iba",
+        "/library/oar-constraints",
+        "/library/oar-constraints/add",
+        "/library/oar-constraints/edit",
+        "/library/oar-constraints/delete",
     }
     app.router.routes[:] = [
         r for r in app.router.routes
@@ -79,49 +79,91 @@ def register_fix_oar(app, templates):
     def _user(request: Request):
         return get_user_by_token(request.cookies.get(COOKIE))
 
-    def _is_dev(user) -> bool:
+    def _is_editor(user) -> bool:
         if not user:
             return False
-        return (getattr(user, "role", "") or "").lower() in ("developer", "admin")
+        role = (getattr(user, "role", "") or "").lower()
+        if role in ("developer", "admin"):
+            return True
+        try:
+            return user.has("library_edit") or user.has("sec_nt_constraints")
+        except Exception:
+            return False
 
-    def _tpl(request, **ctx):
+    def _tpl(request, name, **ctx):
         try:
             return templates.TemplateResponse(
-                request=request, name="nt_constraints.html", context=ctx,
+                request=request, name=name, context=ctx,
             )
         except TypeError:
+            ctx = dict(ctx)
             ctx["request"] = request
-            return templates.TemplateResponse("nt_constraints.html", ctx)
+            return templates.TemplateResponse(name, ctx)
 
     @app.get("/nt-constraints-db-status")
     async def oar_db_status():
         return JSONResponse(oar_store.status())
 
+    # ---- Utility: view only ----
     @app.get("/nt-constraints", response_class=HTMLResponse)
     async def oar_page(request: Request):
         user = _user(request)
         if not user:
-            return RedirectResponse("/login", 303)
-        msg = request.query_params.get("msg") or ""
+            return RedirectResponse("/login?next=/nt-constraints", 303)
         rows = oar_store.list_constraints()
         err = oar_store.last_error()
         return _tpl(
             request,
+            "nt_constraints.html",
             current_user=user,
             constraints=rows,
-            can_edit=_is_dev(user),
-            message=msg.replace("+", " "),
+            can_edit=False,  # never add from utility
+            message=(request.query_params.get("msg") or "").replace("+", " "),
+            error=err if err and not rows else None,
+            supabase_ok=oar_store.supabase_configured(),
+            library_url="/library/oar-constraints",
+        )
+
+    # Block old utility write URLs → redirect to library
+    @app.post("/nt-constraints/add")
+    @app.post("/nt-constraints/edit")
+    @app.post("/nt-constraints/delete")
+    async def oar_write_blocked(request: Request):
+        return RedirectResponse(
+            "/library/oar-constraints?msg=Add+or+edit+constraints+only+from+Libraries",
+            303,
+        )
+
+    # ---- Library: add / edit / delete ----
+    @app.get("/library/oar-constraints", response_class=HTMLResponse)
+    async def oar_library_page(request: Request):
+        user = _user(request)
+        if not user:
+            return RedirectResponse("/login?next=/library/oar-constraints", 303)
+        if not _is_editor(user):
+            return RedirectResponse("/nt-constraints?msg=View+only.+Editors+use+Libraries",
+                                    303)
+        rows = oar_store.list_constraints()
+        err = oar_store.last_error()
+        msg = (request.query_params.get("msg") or "").replace("+", " ")
+        return _tpl(
+            request,
+            "oar_library.html",
+            current_user=user,
+            constraints=rows,
+            can_edit=True,
+            message=msg,
             error=err if err and not rows else None,
             supabase_ok=oar_store.supabase_configured(),
         )
 
-    @app.post("/nt-constraints/add")
-    async def oar_add(request: Request):
+    @app.post("/library/oar-constraints/add")
+    async def oar_lib_add(request: Request):
         user = _user(request)
-        if not user or not _is_dev(user):
-            raise HTTPException(403, "Developer only")
+        if not user or not _is_editor(user):
+            raise HTTPException(403, "Editor only")
         if not oar_store.supabase_configured():
-            return RedirectResponse("/nt-constraints?msg=Supabase+not+configured", 303)
+            return RedirectResponse("/library/oar-constraints?msg=Supabase+not+configured", 303)
         form = await request.form()
         data = _form_dict(form)
         data["id"] = ""
@@ -129,44 +171,44 @@ def register_fix_oar(app, templates):
         saved = oar_store.upsert_constraint(row)
         if not saved:
             return RedirectResponse(
-                "/nt-constraints?msg=Save+failed:+" + (oar_store.last_error() or "error")[:80],
+                "/library/oar-constraints?msg=Save+failed:+" + (oar_store.last_error() or "error")[:80],
                 303,
             )
-        return RedirectResponse("/nt-constraints?msg=Constraint+added", 303)
+        return RedirectResponse("/library/oar-constraints?msg=Constraint+added", 303)
 
-    @app.post("/nt-constraints/edit")
-    async def oar_edit(request: Request):
+    @app.post("/library/oar-constraints/edit")
+    async def oar_lib_edit(request: Request):
         user = _user(request)
-        if not user or not _is_dev(user):
-            raise HTTPException(403, "Developer only")
+        if not user or not _is_editor(user):
+            raise HTTPException(403, "Editor only")
         form = await request.form()
         data = _form_dict(form)
         if not (data.get("id") or "").strip():
-            return RedirectResponse("/nt-constraints?msg=Missing+constraint+id", 303)
+            return RedirectResponse("/library/oar-constraints?msg=Missing+constraint+id", 303)
         row = constraint_from_form(data)
         saved = oar_store.upsert_constraint(row)
         if not saved:
             return RedirectResponse(
-                "/nt-constraints?msg=Update+failed:+" + (oar_store.last_error() or "error")[:80],
+                "/library/oar-constraints?msg=Update+failed:+" + (oar_store.last_error() or "error")[:80],
                 303,
             )
-        return RedirectResponse("/nt-constraints?msg=Constraint+updated", 303)
+        return RedirectResponse("/library/oar-constraints?msg=Constraint+updated", 303)
 
-    @app.post("/nt-constraints/delete")
-    async def oar_delete(request: Request, id: str = Form("")):
+    @app.post("/library/oar-constraints/delete")
+    async def oar_lib_delete(request: Request, id: str = Form("")):
         user = _user(request)
-        if not user or not _is_dev(user):
-            raise HTTPException(403, "Developer only")
+        if not user or not _is_editor(user):
+            raise HTTPException(403, "Editor only")
         cid = (id or "").strip()
         if not cid:
-            return RedirectResponse("/nt-constraints?msg=Missing+constraint+id", 303)
+            return RedirectResponse("/library/oar-constraints?msg=Missing+constraint+id", 303)
         ok = oar_store.delete_constraint(cid)
         if not ok:
             return RedirectResponse(
-                "/nt-constraints?msg=Delete+failed:+" + (oar_store.last_error() or "error")[:80],
+                "/library/oar-constraints?msg=Delete+failed:+" + (oar_store.last_error() or "error")[:80],
                 303,
             )
-        return RedirectResponse("/nt-constraints?msg=Constraint+deleted", 303)
+        return RedirectResponse("/library/oar-constraints?msg=Constraint+deleted", 303)
 
-    print("fix_oar: multiple references per constraint")
+    print("fix_oar: utility view-only; library add/edit")
     return True

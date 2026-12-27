@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% block title %}OAR constraints library — DOSE pro{% endblock %}
+{% block content %}
+{% set metric_options = [
+  'Dmax','Dmean','Dmax (≤0.035 cm³)','Dmax (0.5 cm³)','D0.03cc','D0.1cc','D1cc','D2cc','D5cc','D10cc',
+  'D0.35 cm³','D1 cm³','D200 cm³','D1000 cm³','PRV Dmax',
+  'V5 Gy','V10 Gy','V18 Gy','V20 Gy','V30 Gy','V40 Gy','V50 Gy','V55 Gy','V60 Gy','V70 Gy',
+  'V50%','V100%','D50%','Mean dose','Dose to ≥700 cm³','Other'
+] %}
+{% set fx_list = [
+  ('conventional', 'Conventional'),
+  ('fx1', '1 fraction'),
+  ('fx2', '2 fractions'),
+  ('fx3', '3 fractions'),
+  ('fx5', '5 fractions')
+] %}
+
+<div class="page-header">
+  <h1>OAR constraints library</h1>
+  <p class="muted">
+    Add, edit or delete planning constraints here. The Utilities → OAR constraints page is view-only.
+  </p>
+</div>
+
+{% if message %}<div class="alert alert-ok">{{ message }}</div>{% endif %}
+{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+{% if supabase_ok is defined and not supabase_ok %}
+<div class="alert alert-warning">Supabase is not configured — saves will fail.</div>
+{% endif %}
+
+<div class="card result-card">
+  <h2 style="margin-top:0">Current constraints</h2>
+  {% if constraints %}
+  <div style="overflow-x:auto">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th>Organ</th>
+        <th>Endpoint</th>
+        <th>Metric</th>
+        <th>Conventional M/O</th>
+        <th>1 fx</th>
+        <th>2 fx</th>
+        <th>3 fx</th>
+        <th>5 fx</th>
+        <th>Actions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in constraints %}
+      <tr>
+        <td><strong>{{ c.organ }}</strong></td>
+        <td>{{ c.endpoint }}</td>
+        <td>{{ c.metric }}</td>
+        {% for fx, _ in fx_list %}
+        <td class="small">
+          {% set m = c[fx ~ '_mandatory_gy'] %}
+          {% set o = c[fx ~ '_optional_gy'] %}
+          {% if m is not none %}{{ "%.1f"|format(m) }}{% else %}—{% endif %}
+          /
+          {% if o is not none %}{{ "%.1f"|format(o) }}{% else %}—{% endif %}
+        </td>
+        {% endfor %}
+        <td style="white-space:nowrap">
+          <button type="button" class="btn btn-secondary btn-sm"
+                  onclick='startEdit({{ c|tojson }})'>Edit</button>
+          <form method="post" action="/library/oar-constraints/delete" style="display:inline"
+                onsubmit="return confirm('Delete this constraint?');">
+            <input type="hidden" name="id" value="{{ c.id }}">
+            <button type="submit" class="btn btn-ghost btn-sm">Delete</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="muted">No constraints yet. Add the first one below.</p>
+  {% endif %}
+</div>
+
+<div class="card form-card" id="edit-card" style="margin-top:1.25rem">
+  <h2 id="form-title" style="margin-top:0">Add constraint</h2>
+  <form method="post" action="/library/oar-constraints/add" id="constraint-form" onsubmit="return packReferences()">
+    <input type="hidden" name="id" id="f-id" value="">
+    <input type="hidden" name="references_json" id="f-references-json" value="[]">
+
+    <div class="grid-3">
+      <label>Organ
+        <input type="text" name="organ" id="f-organ" required placeholder="e.g. Spinal cord">
+      </label>
+      <label>Endpoint
+        <input type="text" name="endpoint" id="f-endpoint" placeholder="e.g. Myelopathy">
+      </label>
+      <label>Metric
+        <select name="metric" id="f-metric">
+          {% for m in metric_options %}
+          <option value="{{ m }}">{{ m }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </div>
+
+    <h3 style="font-size:0.95rem;margin:1rem 0 0.5rem">Dose limits (Gy) — Mandatory / Optional</h3>
+    <div class="grid-2">
+      {% for fx, label in fx_list %}
+      <label>{{ label }} — mandatory
+        <input type="number" step="0.1" name="{{ fx }}_mandatory_gy" id="f-{{ fx }}-m" placeholder="Gy">
+      </label>
+      <label>{{ label }} — optional
+        <input type="number" step="0.1" name="{{ fx }}_optional_gy" id="f-{{ fx }}-o" placeholder="Gy">
+      </label>
+      {% endfor %}
+    </div>
+
+    <label style="margin-top:0.75rem">Notes
+      <input type="text" name="notes" id="f-notes" placeholder="Optional notes">
+    </label>
+
+    <h3 style="font-size:0.95rem;margin:1rem 0 0.5rem">References</h3>
+    <div id="refs-container"></div>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="addRefRow()">+ Add reference</button>
+
+    <div class="form-actions" style="margin-top:1rem">
+      <button type="submit" class="btn btn-primary" id="form-submit">Add constraint</button>
+      <button type="button" class="btn btn-ghost" id="form-cancel" style="display:none" onclick="cancelEdit()">Cancel edit</button>
+      <a href="/nt-constraints" class="btn btn-secondary">View utility page</a>
+      <a href="/" class="btn btn-ghost">Home</a>
+    </div>
+  </form>
+</div>
+
+<script>
+var FX = ['conventional','fx1','fx2','fx3','fx5'];
+
+function val(v) {
+  return (v === null || v === undefined || v === '') ? '' : v;
+}
+
+function addRefRow(data) {
+  data = data || {};
+  var box = document.getElementById('refs-container');
+  var i = box.children.length;
+  var div = document.createElement('div');
+  div.className = 'card';
+  div.style.cssText = 'padding:0.75rem;margin-bottom:0.5rem;background:var(--surface2)';
+  div.innerHTML =
+    '<div class="grid-2">' +
+    '<label>Title <input type="text" class="ref-title" name="ref_title_' + i + '" value="' + (data.title||'') + '"></label>' +
+    '<label>Authors <input type="text" class="ref-authors" name="ref_authors_' + i + '" value="' + (data.authors||'') + '"></label>' +
+    '<label>Year <input type="text" class="ref-year" name="ref_year_' + i + '" value="' + (data.year||'') + '"></label>' +
+    '<label>DOI <input type="text" class="ref-doi" name="ref_doi_' + i + '" value="' + (data.doi||'') + '"></label>' +
+    '<label>URL <input type="text" class="ref-url" name="ref_url_' + i + '" value="' + (data.url||'') + '"></label>' +
+    '<label>Citation <input type="text" class="ref-citation" name="ref_citation_' + i + '" value="' + (data.citation||'') + '"></label>' +
+    '</div>';
+  box.appendChild(div);
+}
+
+function clearRefs() {
+  document.getElementById('refs-container').innerHTML = '';
+}
+
+function packReferences() {
+  var refs = [];
+  document.querySelectorAll('#refs-container > div').forEach(function(b) {
+    var r = {
+      title: (b.querySelector('.ref-title') || {}).value || '',
+      authors: (b.querySelector('.ref-authors') || {}).value || '',
+      year: (b.querySelector('.ref-year') || {}).value || '',
+      doi: (b.querySelector('.ref-doi') || {}).value || '',
+      url: (b.querySelector('.ref-url') || {}).value || '',
+      citation: (b.querySelector('.ref-citation') || {}).value || ''
+    };
+    if (r.title || r.authors || r.year || r.doi || r.url || r.citation) refs.push(r);
+  });
+  document.getElementById('f-references-json').value = JSON.stringify(refs);
+  return true;
+}
+
+function startEdit(c) {
+  document.getElementById('form-title').textContent = 'Edit constraint';
+  document.getElementById('constraint-form').action = '/library/oar-constraints/edit';
+  document.getElementById('f-id').value = c.id || '';
+  document.getElementById('f-organ').value = c.organ || '';
+  document.getElementById('f-endpoint').value = c.endpoint || '';
+  document.getElementById('f-metric').value = c.metric || 'Dmax';
+  document.getElementById('f-notes').value = c.notes || '';
+  FX.forEach(function(fx) {
+    document.getElementById('f-' + fx + '-m').value = val(c[fx + '_mandatory_gy']);
+    document.getElementById('f-' + fx + '-o').value = val(c[fx + '_optional_gy']);
+  });
+  clearRefs();
+  var refs = c.references || [];
+  if (!refs.length && (c.ref_title || c.ref_citation || c.ref_doi)) {
+    refs = [{
+      title: c.ref_title || '', authors: c.ref_authors || '', year: c.ref_year || '',
+      doi: c.ref_doi || '', url: c.ref_url || '', citation: c.ref_citation || ''
+    }];
+  }
+  if (refs.length) refs.forEach(addRefRow);
+  else addRefRow();
+  document.getElementById('form-submit').textContent = 'Save changes';
+  document.getElementById('form-cancel').style.display = '';
+  document.getElementById('edit-card').scrollIntoView({ behavior: 'smooth' });
+}
+
+function cancelEdit() {
+  document.getElementById('form-title').textContent = 'Add constraint';
+  document.getElementById('constraint-form').action = '/library/oar-constraints/add';
+  document.getElementById('f-id').value = '';
+  document.getElementById('f-organ').value = '';
+  document.getElementById('f-endpoint').value = '';
+  document.getElementById('f-notes').value = '';
+  document.getElementById('f-metric').value = 'Dmax';
+  FX.forEach(function(fx) {
+    document.getElementById('f-' + fx + '-m').value = '';
+    document.getElementById('f-' + fx + '-o').value = '';
+  });
+  clearRefs();
+  addRefRow();
+  document.getElementById('form-submit').textContent = 'Add constraint';
+  document.getElementById('form-cancel').style.display = 'none';
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  if (document.getElementById('refs-container')) addRefRow();
+});
+</script>
+{% endblock %}
