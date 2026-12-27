@@ -1,4 +1,4 @@
-"""User directory — create/edit without wiping failed Supabase saves."""
+"""User directory — create/edit without session loss."""
 from __future__ import annotations
 
 from fastapi import Request, Form
@@ -22,7 +22,10 @@ SYSTEM_PERMS = [
     PERM_ADMIN_PANEL,
 ]
 SECTION_PERMS = list(ALL_SECTION_PERMS)
-_KEEP_PATHS = {"/users-db-status", "/users/sync-to-supabase", "/users/reload-from-supabase", "/users/test-write"}
+_KEEP_PATHS = {
+    "/users-db-status", "/users/sync-to-supabase",
+    "/users/reload-from-supabase", "/users/test-write",
+}
 
 
 def _persist(user) -> str:
@@ -70,6 +73,13 @@ def _reload_from_supabase() -> tuple:
 
 
 def register_users_routes(app, templates):
+    # Ensure session patch is active
+    try:
+        from app.auth_session_patch import install as install_sess
+        install_sess()
+    except Exception as e:
+        print("users_routes session patch:", e)
+
     kept = []
     for r in list(app.router.routes):
         path = getattr(r, "path", None)
@@ -84,8 +94,10 @@ def register_users_routes(app, templates):
     app.router.routes[:] = kept
 
     def _require_admin(request: Request):
-        user = get_user_by_token(request.cookies.get(COOKIE))
+        token = request.cookies.get(COOKIE)
+        user = get_user_by_token(token)
         if not user:
+            print("users_routes: no session token=%s" % ("yes" if token else "no"))
             return None
         role = (getattr(user, "role", "") or "").lower()
         if role in ("developer", "admin"):
@@ -95,6 +107,7 @@ def register_users_routes(app, templates):
                 return user
         except Exception:
             pass
+        print("users_routes: user %s role %s not admin" % (user.username, role))
         return None
 
     def _ctx(user, message="", error="", do_reload=True):
@@ -113,7 +126,7 @@ def register_users_routes(app, templates):
             if not url or not key:
                 db_msg = " Warning: Supabase not connected."
             else:
-                db_msg = " Supabase users: %d · Loaded in app: %d" % (n_sb, n_mem)
+                db_msg = " App users: %d" % n_mem
             le = last_save_error()
             if le and not error:
                 error = "Last Supabase write: " + le[:240]
@@ -148,7 +161,7 @@ def register_users_routes(app, templates):
     async def users_page(request: Request):
         user = _require_admin(request)
         if not user:
-            return RedirectResponse("/login", 303)
+            return RedirectResponse("/login?next=/users", 303)
         msg = (request.query_params.get("msg") or "").replace("+", " ")
         return _tpl(request, _ctx(user, message=msg))
 
@@ -157,13 +170,11 @@ def register_users_routes(app, templates):
     async def users_reload(request: Request):
         user = _require_admin(request)
         if not user:
-            return RedirectResponse("/login", 303)
+            return RedirectResponse("/login?next=/users", 303)
         n, err, n_sb = _reload_from_supabase()
         if err:
-            return RedirectResponse("/users?msg=Reload+error:+" + err[:60].replace(" ", "+"), 303)
-        return RedirectResponse(
-            "/users?msg=Reloaded+%d+users+(%d+in+Supabase)" % (n, n_sb), 303,
-        )
+            return RedirectResponse("/users?msg=Reload+error", 303)
+        return RedirectResponse("/users?msg=Reloaded+%d+users" % n, 303)
 
     @app.post("/users/add")
     async def users_add(
@@ -175,7 +186,8 @@ def register_users_routes(app, templates):
     ):
         user = _require_admin(request)
         if not user:
-            return RedirectResponse("/login", 303)
+            # Session lost mid-form — send back to login, then users
+            return RedirectResponse("/login?next=/users", 303)
         try:
             try:
                 from app.user_store import patch_auth_persistence
@@ -189,7 +201,6 @@ def register_users_routes(app, templates):
             if not str(password):
                 return _tpl(request, _ctx(user, error="Password is required", do_reload=False))
 
-            # Do NOT reload before create — keeps in-memory list stable
             new_u = auth_mod.create_user(
                 uname,
                 str(password),
@@ -197,13 +208,12 @@ def register_users_routes(app, templates):
                 str(role).strip() or "physicist",
                 created_by=getattr(user, "username", "") or "",
             )
-            # create_user may already persist via patch; call again for certainty
             status = _persist(new_u)
             if status == "saved_to_supabase":
+                # Reload users but keep current session valid
                 _reload_from_supabase()
                 return RedirectResponse("/users?msg=User+created+and+saved+to+Supabase", 303)
 
-            # Keep user visible: do not reload from Supabase (would drop them)
             detail = status
             try:
                 from app.user_store import last_save_error
@@ -214,9 +224,9 @@ def register_users_routes(app, templates):
                 request,
                 _ctx(
                     user,
-                    message="User created in app (local). Supabase write failed — see error.",
+                    message="User created in app. Supabase write failed — see error below.",
                     error=str(detail)[:400],
-                    do_reload=False,  # critical: keep new user on screen
+                    do_reload=False,
                 ),
             )
         except Exception as e:
@@ -225,7 +235,7 @@ def register_users_routes(app, templates):
     async def _users_update(request: Request, uid: str):
         user = _require_admin(request)
         if not user:
-            return RedirectResponse("/login", 303)
+            return RedirectResponse("/login?next=/users", 303)
         try:
             form = await request.form()
             full_name = str(form.get("full_name") or "")
@@ -280,7 +290,7 @@ def register_users_routes(app, templates):
     async def users_delete(request: Request, uid: str):
         user = _require_admin(request)
         if not user:
-            return RedirectResponse("/login", 303)
+            return RedirectResponse("/login?next=/users", 303)
         try:
             auth_mod.delete_user(uid)
             try:
@@ -295,10 +305,9 @@ def register_users_routes(app, templates):
 
     @app.get("/users/test-write")
     async def users_test_write(request: Request):
-        """Developer diagnostic: try writing a throwaway row and report the error."""
         user = _require_admin(request)
         if not user:
-            return RedirectResponse("/login", 303)
+            return RedirectResponse("/login?next=/users", 303)
         from app.user_store import save_user_supabase, last_save_error, load_users_supabase, _supabase_creds
         import uuid
 
@@ -321,15 +330,10 @@ def register_users_routes(app, templates):
         return JSONResponse({
             "write_ok": ok,
             "last_error": last_save_error(),
+            "signed_in_as": getattr(user, "username", ""),
             "supabase_url_set": bool(url),
-            "key_prefix": (key[:8] + "…") if key else "",
-            "key_looks_like_service_role": "service_role" in key or (len(key) > 100),
             "supabase_count": len(load_users_supabase() or []),
-            "hint": (
-                "If write_ok is false: run SQL policy allow_all_app_users "
-                "and/or set SUPABASE_KEY to service_role key on Render."
-            ),
         })
 
-    print("users_routes: create keeps local user + test-write")
+    print("users_routes: session-safe create")
     return True
