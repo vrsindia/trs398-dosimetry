@@ -26,8 +26,11 @@ PERM_DEPT_EDIT = "dept_edit"
 PERM_HISTORY_VIEW = "history_view"
 PERM_ADMIN_PANEL = "admin_panel"
 
+# ---- Section access keys (one per app area) ----
 SEC_LINAC = "sec_linac"
 SEC_BRACHY = "sec_brachy"
+SEC_DAILY_QA = "sec_daily_qa"
+SEC_MECHANICAL_QA = "sec_mechanical_qa"
 SEC_ACTIVITY = "sec_activity"
 SEC_BED = "sec_bed"
 SEC_BED_COMBINED = "sec_bed_combined"
@@ -37,15 +40,24 @@ SEC_EQSQUARE = "sec_eqsquare"
 SEC_MU = "sec_mu"
 SEC_UNITS = "sec_units"
 SEC_NT = "sec_nt_constraints"
+SEC_MACHINES = "sec_machines"
+SEC_DETECTORS = "sec_detectors"
+SEC_TOLERANCES = "sec_tolerances"
+SEC_EDIT_CHECKLIST = "sec_edit_checklist"
+SEC_EDIT_MECHANICAL_QA = "sec_edit_mechanical_qa"
 SEC_LIBRARIES = "sec_libraries"
 SEC_HISTORY = "sec_history"
 SEC_REPORTS = "sec_reports"
 SEC_APPROVALS = "sec_approvals"
 SEC_DEPARTMENT = "sec_department"
+SEC_USERS = "sec_users"
+SEC_AUDIT = "sec_audit"
 
 SECTION_LABELS = {
     SEC_LINAC: "LINAC Output Measurement",
     SEC_BRACHY: "Brachytherapy",
+    SEC_DAILY_QA: "Daily QA checklist",
+    SEC_MECHANICAL_QA: "Mechanical QA",
     SEC_ACTIVITY: "Source activity",
     SEC_BED: "BED / EQD2",
     SEC_BED_COMBINED: "EBRT + brachy BED",
@@ -55,11 +67,18 @@ SECTION_LABELS = {
     SEC_MU: "MU calculator",
     SEC_UNITS: "Units converter",
     SEC_NT: "OAR constraints",
-    SEC_LIBRARIES: "Libraries",
-    SEC_HISTORY: "Output history",
+    SEC_MACHINES: "Machines library",
+    SEC_DETECTORS: "Detectors library",
+    SEC_TOLERANCES: "Tolerances library",
+    SEC_EDIT_CHECKLIST: "Edit checklist",
+    SEC_EDIT_MECHANICAL_QA: "Edit mechanical QA",
+    SEC_LIBRARIES: "Libraries (all)",
+    SEC_HISTORY: "History",
     SEC_REPORTS: "Reports",
     SEC_APPROVALS: "Approvals",
     SEC_DEPARTMENT: "Department",
+    SEC_USERS: "Users",
+    SEC_AUDIT: "Audit log",
 }
 
 ALL_SECTION_PERMS = list(SECTION_LABELS.keys())
@@ -97,15 +116,17 @@ DEFAULT_PERMISSIONS: Dict[str, Set[str]] = {
     "doctor": {
         PERM_CALCULATE, PERM_LIBRARY_VIEW, PERM_HISTORY_VIEW,
         SEC_BED, SEC_BED_COMBINED, SEC_GAP, SEC_FRACTIONATION, SEC_NT,
-        SEC_HISTORY, SEC_REPORTS,
+        SEC_HISTORY, SEC_REPORTS, SEC_DAILY_QA, SEC_MECHANICAL_QA,
     },
     "technologist": {
         PERM_CALCULATE, PERM_LIBRARY_VIEW, PERM_HISTORY_VIEW,
-        SEC_LINAC, SEC_BRACHY, SEC_ACTIVITY, SEC_HISTORY, SEC_REPORTS,
+        SEC_LINAC, SEC_BRACHY, SEC_ACTIVITY, SEC_DAILY_QA, SEC_MECHANICAL_QA,
+        SEC_HISTORY, SEC_REPORTS,
     },
     "intern": {
         PERM_CALCULATE, PERM_LIBRARY_VIEW, PERM_HISTORY_VIEW,
-        SEC_LINAC, SEC_BRACHY, SEC_ACTIVITY, SEC_BED, SEC_HISTORY,
+        SEC_LINAC, SEC_BRACHY, SEC_ACTIVITY, SEC_BED, SEC_DAILY_QA,
+        SEC_MECHANICAL_QA, SEC_HISTORY,
     },
     "observer": {
         PERM_LIBRARY_VIEW, PERM_HISTORY_VIEW,

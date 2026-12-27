@@ -24,11 +24,13 @@
       <p>Source strength and source QA.</p>
     </a>
     {% endif %}
-    {% if u %}
+    {% if u and (u.has('sec_daily_qa') or u.role in ['developer','admin','physicist']) %}
     <a class="home-card card-sky" href="/daily-qa">
       <h2>Daily QA checklist</h2>
       <p>Machine-specific quick checks.</p>
     </a>
+    {% endif %}
+    {% if u and (u.has('sec_mechanical_qa') or u.role in ['developer','admin','physicist']) %}
     <a class="home-card card-indigo" href="/mechanical-qa">
       <h2>Mechanical QA</h2>
       <p>Geometry and safety checklist.</p>
@@ -100,25 +102,31 @@
 <section class="home-section">
   <h3 class="section-label">Libraries</h3>
   <div class="home-grid">
-    {% if u and (u.has('sec_libraries') or u.has('library_view') or u.role in ['developer','admin']) %}
+    {% if u and (u.has('sec_machines') or u.has('sec_libraries') or u.has('library_view') or u.role in ['developer','admin']) %}
     <a class="home-card card-blue" href="/linacs">
       <h2>Machines</h2>
       <p>Linacs and brachy units.</p>
     </a>
+    {% endif %}
+    {% if u and (u.has('sec_detectors') or u.has('sec_libraries') or u.has('library_view') or u.role in ['developer','admin']) %}
     <a class="home-card card-teal" href="/detectors">
       <h2>Detectors</h2>
       <p>Chamber library.</p>
     </a>
+    {% endif %}
+    {% if u and (u.has('sec_tolerances') or u.has('sec_libraries') or u.has('library_view') or u.role in ['developer','admin']) %}
     <a class="home-card card-amber" href="/tolerances">
       <h2>Tolerances</h2>
       <p>Output and QA limits.</p>
     </a>
     {% endif %}
-    {% if is_staff %}
+    {% if u and (u.has('sec_edit_checklist') or u.role in ['developer','admin','physicist']) %}
     <a class="home-card card-indigo" href="/library/edit-checklist">
       <h2>Edit checklist</h2>
       <p>Daily QA items.</p>
     </a>
+    {% endif %}
+    {% if u and (u.has('sec_edit_mechanical_qa') or u.role in ['developer','admin','physicist']) %}
     <a class="home-card card-violet" href="/library/edit-mechanical-qa">
       <h2>Edit mechanical QA</h2>
       <p>Mechanical QA items.</p>
@@ -130,11 +138,13 @@
 <section class="home-section">
   <h3 class="section-label">Records</h3>
   <div class="home-grid">
-    {% if u %}
+    {% if u and (u.has('sec_history') or u.has('history_view') or u.role in ['developer','admin']) %}
     <a class="home-card card-orange" href="/history">
       <h2>History</h2>
       <p>Output and QA history.</p>
     </a>
+    {% endif %}
+    {% if u and (u.has('sec_reports') or u.role in ['developer','admin']) %}
     <a class="home-card card-sky" href="/reports">
       <h2>Reports</h2>
       <p>PDF reports by section.</p>
@@ -152,13 +162,13 @@
       <p>Hospital details and logo.</p>
     </a>
     {% endif %}
-    {% if u and (u.has('admin_panel') or u.has('user_manage') or u.role in ['developer','admin']) %}
+    {% if u and (u.has('sec_users') or u.has('admin_panel') or u.has('user_manage') or u.role in ['developer','admin']) %}
     <a class="home-card card-rose" href="/users">
       <h2>Users</h2>
       <p>Roles and access rights.</p>
     </a>
     {% endif %}
-    {% if u and u.role == 'developer' %}
+    {% if u and (u.has('sec_audit') or u.role == 'developer') %}
     <a class="home-card card-rose" href="/audit-log">
       <h2>Audit log</h2>
       <p>Logins, page visits, and changes (developer only).</p>
