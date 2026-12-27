@@ -35,6 +35,11 @@ def _load():
         except Exception as e:
             print("force_utils: auth_session_patch:", e)
         try:
+            from app.login_cookie_patch import install as install_cookie
+            install_cookie(app)
+        except Exception as e:
+            print("force_utils: login_cookie_patch:", e)
+        try:
             _orig(app, templates)
         except TypeError:
             _orig(app)
