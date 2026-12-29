@@ -43,6 +43,7 @@
   </fieldset>
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">Calculate MU</button>
+    <button type="button" class="btn btn-secondary" onclick="window.location.href='/mu'">Clear</button>
     <a href="/" class="btn btn-ghost">Back to home</a>
   </div>
 </form>
@@ -54,7 +55,7 @@
     <tr><th>Dose</th><td>{{ result.dose_cgy }} cGy</td></tr>
     <tr><th>MU</th><td class="highlight">{{ "%.2f"|format(result.mu) }}</td></tr>
   </table>
-  <p class="muted small">This is a simplified product-of-factors estimate. Always verify against the treatment planning system and departmental charts.</p>
+  <p class="muted small">Simplified product-of-factors estimate. Verify against TPS and departmental charts.</p>
 </div>
 {% endif %}
 <style>.radio-row{display:flex;align-items:center;gap:.5rem;margin-bottom:.35rem}.radio-row input{width:auto}</style>

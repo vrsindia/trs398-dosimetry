@@ -5,13 +5,10 @@
   <h1>Brachytherapy</h1>
   <p class="muted">Source strength (well chamber) and source QA — transit, timer, decay, TG-43, leakage and survey.</p>
 </div>
-
 {% set section = section if section is defined else 'strength' %}
 {% include "brachy_hub_tabs.html" %}
-
 {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
 {% if message %}<div class="alert alert-ok">{{ message }}</div>{% endif %}
-
 <div class="card form-card">
   <h2 style="margin-top:0;font-size:1.1rem">Source strength (well chamber)</h2>
   <p class="muted small">Air kerma strength S<sub>K</sub> with decay and k<sub>TP</sub>.</p>
@@ -29,84 +26,55 @@
         </select>
       </label>
       <label>Half-life (days) — leave blank for library default
-        <input type="number" step="any" name="half_life_days"
-               value="{{ inputs.half_life_days if inputs and inputs.half_life_days else '' }}"
-               placeholder="Auto from nuclide">
+        <input type="number" step="any" name="half_life_days" value="{{ inputs.half_life_days if inputs and inputs.half_life_days else '' }}" placeholder="Auto from nuclide">
       </label>
     </div>
-
     <div class="grid-2">
       <label>Meter reading M (nA or nC)
-        <input type="number" step="any" name="raw_reading" required
-               value="{{ inputs.raw_reading if inputs else '' }}">
+        <input type="number" step="any" name="raw_reading" required value="{{ inputs.raw_reading if inputs else '' }}">
       </label>
       <label>N<sub>SK</sub> (calibration factor)
-        <input type="number" step="any" name="N_SK" required
-               value="{{ inputs.N_SK if inputs else '' }}">
+        <input type="number" step="any" name="N_SK" required value="{{ inputs.N_SK if inputs else '' }}">
       </label>
     </div>
-
     <div class="grid-2">
       <label>Temperature (°C)
-        <input type="number" step="any" name="temperature_C"
-               value="{{ inputs.temperature_C if inputs else '20' }}">
+        <input type="number" step="any" name="temperature_C" value="{{ inputs.temperature_C if inputs else '20' }}">
       </label>
       <label>Pressure (hPa)
-        <input type="number" step="any" name="pressure_hPa"
-               value="{{ inputs.pressure_hPa if inputs else '1013.25' }}">
+        <input type="number" step="any" name="pressure_hPa" value="{{ inputs.pressure_hPa if inputs else '1013.25' }}">
       </label>
     </div>
-
     <div class="grid-2">
       <label>k<sub>ion</sub>
-        <input type="number" step="any" name="k_ion"
-               value="{{ inputs.k_ion if inputs else '1.0' }}">
+        <input type="number" step="any" name="k_ion" value="{{ inputs.k_ion if inputs else '1.0' }}">
       </label>
       <label>Integration time (s) — if charge mode
-        <input type="number" step="any" name="integration_time_s"
-               value="{{ inputs.integration_time_s if inputs and inputs.integration_time_s else '' }}">
+        <input type="number" step="any" name="integration_time_s" value="{{ inputs.integration_time_s if inputs and inputs.integration_time_s else '' }}">
       </label>
     </div>
-
     <div class="grid-2">
       <label>Source calibration date/time
-        <input type="datetime-local" name="calibration_datetime"
-               value="{{ inputs.calibration_datetime if inputs and inputs.calibration_datetime else '' }}">
+        <input type="datetime-local" name="calibration_datetime" value="{{ inputs.calibration_datetime if inputs and inputs.calibration_datetime else '' }}">
       </label>
       <label>Measurement date/time
-        <input type="datetime-local" name="measurement_datetime"
-               value="{{ inputs.measurement_datetime if inputs and inputs.measurement_datetime else '' }}">
+        <input type="datetime-local" name="measurement_datetime" value="{{ inputs.measurement_datetime if inputs and inputs.measurement_datetime else '' }}">
       </label>
     </div>
-
     <label>k<sub>other</sub>
-      <input type="number" step="any" name="k_other"
-             value="{{ inputs.k_other if inputs else '1.0' }}">
+      <input type="number" step="any" name="k_other" value="{{ inputs.k_other if inputs else '1.0' }}">
     </label>
-
     <div class="form-actions">
       <button type="submit" class="btn btn-primary">Calculate air kerma strength</button>
+      <button type="button" class="btn btn-secondary" onclick="window.location.href='/brachy'">Clear</button>
     </div>
   </form>
 </div>
-
 {% if result %}
 <div class="card result-card" style="margin-top:1.25rem">
   <h2 style="margin-top:0">Result</h2>
-  <div style="font-size:1.75rem;font-weight:700">
-    {{ "%.4f"|format(result.air_kerma_strength) }}
-  </div>
-  <p class="muted">Air kerma strength S<sub>K</sub> (unit of the calibration factor)</p>
-  <table class="data-table" style="margin-top:1rem;width:100%">
-    <tr><th>Factor</th><th>Value</th></tr>
-    <tr><td>Decay factor</td><td>{{ "%.6f"|format(result.decay_factor) }}</td></tr>
-    <tr><td>k<sub>TP</sub></td><td>{{ "%.6f"|format(result.k_TP) }}</td></tr>
-    <tr><td>N<sub>SK</sub></td><td>{{ result.factors_used.N_SK if result.factors_used is defined else '—' }}</td></tr>
-    <tr><td>Nuclide</td><td>{{ result.factors_used.nuclide if result.factors_used is defined else '—' }}</td></tr>
-  </table>
-  <p class="muted small" style="margin-top:0.75rem">
-    S<sub>K</sub> = M × N<sub>SK</sub> × k<sub>TP</sub> × k<sub>ion</sub> × k<sub>other</sub> × decay factor
-  </p>
+  <div style="font-size:1.75rem;font-weight:700">{{ "%.4f"|format(result.air_kerma_strength) }}</div>
+  <p class="muted">Air kerma strength S<sub>K</sub></p>
 </div>
 {% endif %}
 {% endblock %}
