@@ -1,72 +1,50 @@
 {% extends "base.html" %}
-{% block title %}Photon dosimetry — DOSE pro{% endblock %}
+{% block title %}Photon output — DOSE pro{% endblock %}
 {% block content %}
 <div class="page-header">
-  <h1>Photon beam — absorbed dose to water</h1>
-  <p class="muted">IAEA TRS-398 formalism for high-energy photon beams.</p>
+  <h1>Photon dose calculation</h1>
+  <p class="muted">TRS-398 photon beam output to water.</p>
 </div>
-
 {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
-
 <div class="card form-card">
   <form method="post" action="/photon">
     <div class="grid-2">
       <label>Raw charge M (nC)
-        <input type="number" step="any" name="raw_charge_nC" required
-               value="{{ inputs.raw_charge_nC if inputs else '20.0' }}">
+        <input type="number" step="any" name="raw_charge_nC" required value="{{ inputs.raw_charge_nC if inputs else '20.0' }}">
       </label>
       <label>N<sub>D,w</sub> (Gy/nC)
-        <input type="number" step="any" name="N_Dw" required
-               value="{{ inputs.N_Dw if inputs else '0.045' }}">
+        <input type="number" step="any" name="N_Dw" required value="{{ inputs.N_Dw if inputs else '0.047' }}">
       </label>
       <label>k<sub>Q</sub>
-        <input type="number" step="any" name="k_Q" required
-               value="{{ inputs.k_Q if inputs else '0.994' }}">
+        <input type="number" step="any" name="k_Q" required value="{{ inputs.k_Q if inputs else '0.990' }}">
       </label>
       <label>Electrometer factor
-        <input type="number" step="any" name="electrometer_calibration_factor"
-               value="{{ inputs.electrometer_calibration_factor if inputs else '1.0' }}">
+        <input type="number" step="any" name="electrometer_calibration_factor" value="{{ inputs.electrometer_calibration_factor if inputs else '1.0' }}">
       </label>
       <label>k<sub>pol</sub>
-        <input type="number" step="any" name="k_pol"
-               value="{{ inputs.k_pol if inputs else '1.0' }}">
+        <input type="number" step="any" name="k_pol" value="{{ inputs.k_pol if inputs else '1.0' }}">
       </label>
-      <label>k<sub>s</sub> (recombination)
-        <input type="number" step="any" name="k_s"
-               value="{{ inputs.k_s if inputs else '1.0' }}">
+      <label>k<sub>s</sub>
+        <input type="number" step="any" name="k_s" value="{{ inputs.k_s if inputs else '1.0' }}">
       </label>
       <label>Temperature (°C)
-        <input type="number" step="any" name="temperature_C"
-               value="{{ inputs.temperature_C if inputs else '20.0' }}">
+        <input type="number" step="any" name="temperature_C" value="{{ inputs.temperature_C if inputs else '20.0' }}">
       </label>
       <label>Pressure (hPa)
-        <input type="number" step="any" name="pressure_hPa"
-               value="{{ inputs.pressure_hPa if inputs else '1013.25' }}">
+        <input type="number" step="any" name="pressure_hPa" value="{{ inputs.pressure_hPa if inputs else '1013.25' }}">
       </label>
     </div>
     <div class="form-actions">
       <button type="submit" class="btn btn-primary">Calculate dose</button>
+      <button type="button" class="btn btn-secondary" onclick="window.location.href='/photon'">Clear</button>
       <a href="/linac" class="btn btn-secondary">LINAC measurement</a>
     </div>
   </form>
 </div>
-
 {% if result %}
 <div class="card result-card">
   <h2 style="margin-top:0">Result</h2>
   <div class="dose">{{ "%.4f"|format(result.dose_to_water_Gy) }} <span class="muted" style="font-size:1rem">Gy</span></div>
-  <table class="data-table" style="margin-top:1rem">
-    <tr><th>k<sub>TP</sub></th><td>{{ "%.6f"|format(result.k_TP) }}</td></tr>
-    <tr><th>M<sub>Q</sub> corrected</th><td>{{ "%.6f"|format(result.M_Q_corrected) }}</td></tr>
-    {% if result.factors_used is defined %}
-    <tr><th>k<sub>Q</sub></th><td>{{ result.factors_used.k_Q }}</td></tr>
-    <tr><th>k<sub>pol</sub></th><td>{{ result.factors_used.k_pol }}</td></tr>
-    <tr><th>k<sub>s</sub></th><td>{{ result.factors_used.k_s }}</td></tr>
-    {% endif %}
-  </table>
-  <p class="muted small" style="margin-top:0.75rem">
-    D<sub>w</sub> = M<sub>Q</sub> × N<sub>D,w</sub> × k<sub>Q</sub> × k<sub>pol</sub> × k<sub>s</sub> × k<sub>TP</sub>
-  </p>
 </div>
 {% endif %}
 {% endblock %}
