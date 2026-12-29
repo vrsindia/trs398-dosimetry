@@ -2,37 +2,38 @@
 {% block title %}BED / EQD2 — DOSE pro{% endblock %}
 {% block content %}
 <div class="page-header">
-  <h1>BED / EQD2 calculator</h1>
+  <h1>BED / EQD2</h1>
   <p class="muted">Biologically effective dose and equivalent dose in 2 Gy fractions.</p>
 </div>
+
 {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+
 <form method="post" action="/bed" class="card form-card">
   <div class="grid-3">
-    <label>Number of fractions <input type="number" name="n" step="1" min="1" required value="30"></label>
-    <label>Dose per fraction (Gy) <input type="number" name="d" step="0.01" min="0" required value="2"></label>
-    <label>α/β (Gy) <input type="number" name="ab" step="0.1" min="0.1" required value="10"></label>
+    <label>Number of fractions
+      <input type="number" name="n" step="1" min="1" required value="{{ result.n if result else 30 }}">
+    </label>
+    <label>Dose per fraction (Gy)
+      <input type="number" name="d" step="0.01" min="0" required value="{{ result.d if result else 2 }}">
+    </label>
+    <label>α/β (Gy)
+      <input type="number" name="ab" step="0.1" min="0.1" required value="{{ result.ab if result else 10 }}">
+    </label>
   </div>
-  <label>Preset α/β
-    <select name="ab_preset">
-      <option value="">Custom</option>
-      <option value="early">Early responding (10)</option>
-      <option value="late">Late responding (3)</option>
-      <option value="prostate">Prostate (1.5)</option>
-    </select>
-  </label>
   <div class="form-actions">
     <button type="submit" class="btn btn-primary">Calculate</button>
-    <a href="/" class="btn btn-ghost">Back to home</a>
+    <button type="button" class="btn btn-secondary" onclick="window.location.href='/bed'">Clear</button>
+    <a href="/" class="btn btn-ghost">Home</a>
   </div>
 </form>
+
 {% if result %}
 <div class="card result-card">
   <h2>Results</h2>
-  <table class="result-table wide">
-    <tr><th>Schedule</th><td>{{ "%.0f"|format(result.n) }} × {{ "%.2f"|format(result.d) }} Gy</td></tr>
-    <tr><th>α/β</th><td>{{ "%.1f"|format(result.ab) }} Gy</td></tr>
-    <tr><th>BED</th><td class="highlight">{{ "%.2f"|format(result.bed) }} Gy</td></tr>
-    <tr><th>EQD2</th><td class="highlight">{{ "%.2f"|format(result.eqd2) }} Gy</td></tr>
+  <table class="result-table">
+    <tr><th>BED</th><td>{{ "%.2f"|format(result.bed) }} Gy</td></tr>
+    <tr><th>EQD2</th><td>{{ "%.2f"|format(result.eqd2) }} Gy</td></tr>
+    <tr><th>Total dose</th><td>{{ "%.2f"|format(result.total_dose) }} Gy</td></tr>
   </table>
 </div>
 {% endif %}
