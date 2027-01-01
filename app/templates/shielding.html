@@ -4,38 +4,75 @@
 <div class="page-header">
   <h1>Shielding calculator</h1>
   <p class="muted">
-    Workload method aligned with
-    <strong>NCRP Report No. 151</strong>
-    (<em>Structural Shielding Design and Evaluation for Megavoltage X- and Gamma-Ray Radiotherapy Facilities</em>)
-    and
-    <strong>IAEA Safety Reports Series No. 47</strong>
-    (<em>Radiation Protection in the Design of Radiotherapy Facilities</em>).
-    For trained staff; not a substitute for a qualified expert report.
+    Workload method per <strong>NCRP Report No. 151</strong> and
+    <strong>IAEA Safety Reports Series No. 47</strong>.
+    Dropdown values follow typical report guidance; use <em>Custom</em> for site-specific numbers.
   </p>
 </div>
 
 {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
 
+{# ── Workload calculator ── #}
+<form method="post" action="/shielding/workload" class="card form-card" style="margin-bottom:1.25rem">
+  <h2 style="margin:0 0 0.75rem;font-size:1.05rem">Workload calculator W (Gy/week at 1 m)</h2>
+  <p class="muted small" style="margin-top:0">
+    <code>W = D<sub>frac</sub> · N<sub>frac</sub> · N<sub>pat</sub> · N<sub>days</sub> · f<sub>other</sub></code>
+    (NCRP 151 / IAEA SRS No. 47 structure). Result is copied into the barrier form below.
+  </p>
+  <div class="grid-3">
+    <label>Dose / fraction at 1 m (Gy)
+      <input type="number" step="any" name="dose_per_fraction_gy"
+             value="{{ form.dose_per_fraction_gy if form and form.dose_per_fraction_gy else '2' }}">
+    </label>
+    <label>Fractions / patient
+      <input type="number" step="any" name="fractions_per_patient"
+             value="{{ form.fractions_per_patient if form and form.fractions_per_patient else '1' }}">
+    </label>
+    <label>Patients / day
+      <input type="number" step="any" name="patients_per_day"
+             value="{{ form.patients_per_day if form and form.patients_per_day else '30' }}">
+    </label>
+    <label>Treatment days / week
+      <input type="number" step="any" name="days_per_week"
+             value="{{ form.days_per_week if form and form.days_per_week else '5' }}">
+    </label>
+    <label>Other factor f<sub>other</sub> (e.g. IMRT MU factor)
+      <input type="number" step="any" name="other_factor"
+             value="{{ form.other_factor if form and form.other_factor else '1' }}">
+    </label>
+  </div>
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">Calculate workload</button>
+  </div>
+  {% if workload_result %}
+  <div class="alert" style="margin-top:0.75rem;background:var(--card-bg, #f0f9ff);border:1px solid #38bdf8">
+    <strong>W = {{ "%.4g"|format(workload_result.workload_gy_week) }} Gy/week</strong>
+    at 1 m — entered in the barrier form below.
+  </div>
+  {% endif %}
+</form>
+
+{# ── Barrier calculator ── #}
 <form method="post" action="/shielding" class="card form-card" id="shield-form">
   <fieldset>
-    <legend>Calculation mode (NCRP 151 / SRS-47)</legend>
+    <legend>Calculation mode</legend>
     <div class="grid-1">
       {% set mode = form.mode if form and form.mode else 'primary' %}
       <label class="radio-row"><input type="radio" name="mode" value="primary" {% if mode == 'primary' %}checked{% endif %}>
-        Primary barrier — B<sub>pri</sub> = (P · d²) / (W · U · T)</label>
+        Primary — B<sub>pri</sub> = (P · d²) / (W · U · T)</label>
       <label class="radio-row"><input type="radio" name="mode" value="scatter" {% if mode == 'scatter' %}checked{% endif %}>
-        Secondary — patient scatter — B<sub>s</sub> = (P · d<sub>s</sub>²)/(a · W · T) · (400/F)</label>
+        Secondary scatter — B<sub>s</sub> = (P · d<sub>s</sub>²)/(a · W · T) · (400/F)</label>
       <label class="radio-row"><input type="radio" name="mode" value="leakage" {% if mode == 'leakage' %}checked{% endif %}>
-        Secondary — head leakage — B<sub>L</sub> = (P · d<sub>L</sub>²)/(W<sub>L</sub> · T), W<sub>L</sub> = 0.001·W</label>
+        Secondary leakage — B<sub>L</sub> = (P · d<sub>L</sub>²)/(W<sub>L</sub> · T)</label>
       <label class="radio-row"><input type="radio" name="mode" value="secondary_combined" {% if mode == 'secondary_combined' %}checked{% endif %}>
-        Secondary combined (scatter + leakage, NCRP combination rule)</label>
+        Secondary combined (scatter + leakage, NCRP rule)</label>
       <label class="radio-row"><input type="radio" name="mode" value="transmission" {% if mode == 'transmission' %}checked{% endif %}>
-        Thickness from known transmission B (t = −log<sub>10</sub>(B) · TVL<sub>1</sub>)</label>
+        Thickness from known B</label>
     </div>
   </fieldset>
 
   <fieldset>
-    <legend>Beam &amp; barrier material</legend>
+    <legend>Beam &amp; material</legend>
     <div class="grid-3">
       <label>Beam / source
         <select name="beam" id="beam">
@@ -54,85 +91,121 @@
       <label>TVL<sub>1</sub> override (cm)
         <input type="number" step="any" name="tvl_cm" id="tvl_cm"
                value="{{ form.tvl_cm if form and form.tvl_cm else '' }}"
-               placeholder="Use report / measured TVL">
+               placeholder="Report / measured TVL">
       </label>
     </div>
     <p class="muted small" id="tvl-hint"></p>
   </fieldset>
 
   <fieldset>
-    <legend>Design goal (dose limit P)</legend>
+    <legend>Design goal P</legend>
     <div class="grid-2">
       <label>Area classification
-        <select name="limit_preset">
+        <select name="limit_preset" id="limit_preset">
           {% for key, g in design_goals.items() %}
-          <option value="{{ key }}">{{ g.label }}</option>
+          <option value="{{ key }}" {% if form and form.limit_preset == key %}selected{% endif %}>{{ g.label }}</option>
           {% endfor %}
         </select>
       </label>
       <label>Annual limit (mSv/year)
-        <input type="number" step="any" name="annual_limit_msv"
-               value="{{ form.annual_limit_msv if form and form.annual_limit_msv else '5' }}"
-               placeholder="Weekly P = annual / 50">
+        <input type="number" step="any" name="annual_limit_msv" id="annual_limit_msv"
+               value="{{ form.annual_limit_msv if form and form.annual_limit_msv else '5' }}">
       </label>
     </div>
-    <p class="muted small">Weekly design goal P = annual limit ÷ 50 (NCRP 151 convention).</p>
+    <p class="muted small">Weekly P = annual ÷ 50 (NCRP 151 convention).</p>
   </fieldset>
 
   <fieldset>
-    <legend>Workload &amp; geometry</legend>
+    <legend>Workload, factors &amp; geometry</legend>
     <div class="grid-2">
       <label>Workload W at 1 m (Gy/week)
-        <input type="number" step="any" name="workload_gy_week"
+        <input type="number" step="any" name="workload_gy_week" id="workload_gy_week"
                value="{{ form.workload_gy_week if form and form.workload_gy_week else '250' }}">
       </label>
       <label>Distance d (m)
         <input type="number" step="any" name="distance_m"
                value="{{ form.distance_m if form and form.distance_m else '3' }}">
       </label>
-      <label>Use factor U (primary)
+
+      <label>Use factor U
+        <select name="use_factor_sel" id="use_factor_sel" onchange="toggleCustom('use_factor_sel','use_factor_wrap')">
+          {% for code, val, lab in use_options %}
+          <option value="{{ code }}" {% if form and form.use_factor_sel == code %}selected{% elif not form and code == '1.0' %}selected{% endif %}>{{ lab }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label id="use_factor_wrap" class="custom-wrap" style="display:none">Custom U
         <input type="number" step="any" name="use_factor"
-               value="{{ form.use_factor if form and form.use_factor else '1' }}">
+               value="{{ form.use_factor if form and form.use_factor else '' }}">
       </label>
+
       <label>Occupancy factor T
+        <select name="occupancy_sel" id="occupancy_sel" onchange="toggleCustom('occupancy_sel','occupancy_wrap')">
+          {% for code, val, lab in occupancy_options %}
+          <option value="{{ code }}" {% if form and form.occupancy_sel == code %}selected{% elif not form and code == '1' %}selected{% endif %}>{{ lab }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label id="occupancy_wrap" class="custom-wrap" style="display:none">Custom T
         <input type="number" step="any" name="occupancy"
-               value="{{ form.occupancy if form and form.occupancy else '1' }}">
+               value="{{ form.occupancy if form and form.occupancy else '' }}">
       </label>
-      <label>Scatter fraction a (secondary scatter)
+
+      <label>Scatter fraction a
+        <select name="scatter_sel" id="scatter_sel" onchange="toggleCustom('scatter_sel','scatter_wrap')">
+          {% for code, val, lab in scatter_options %}
+          <option value="{{ code }}" {% if form and form.scatter_sel == code %}selected{% elif not form and code == '0.001' %}selected{% endif %}>{{ lab }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label id="scatter_wrap" class="custom-wrap" style="display:none">Custom a
         <input type="number" step="any" name="scatter_fraction"
-               value="{{ form.scatter_fraction if form and form.scatter_fraction else '0.001' }}">
+               value="{{ form.scatter_fraction if form and form.scatter_fraction else '' }}">
       </label>
-      <label>Field area F at mid-scatter (cm²)
+
+      <label>Field area F (cm²)
+        <select name="field_area_sel" id="field_area_sel" onchange="toggleCustom('field_area_sel','field_wrap')">
+          {% for code, val, lab in field_area_options %}
+          <option value="{{ code }}" {% if form and form.field_area_sel == code %}selected{% elif not form and code == '400' %}selected{% endif %}>{{ lab }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label id="field_wrap" class="custom-wrap" style="display:none">Custom F (cm²)
         <input type="number" step="any" name="field_area_cm2"
-               value="{{ form.field_area_cm2 if form and form.field_area_cm2 else '400' }}">
+               value="{{ form.field_area_cm2 if form and form.field_area_cm2 else '' }}">
       </label>
-      <label>Leakage fraction (default 0.001 = 0.1%)
+
+      <label>Leakage fraction
+        <select name="leakage_sel" id="leakage_sel" onchange="toggleCustom('leakage_sel','leakage_wrap')">
+          {% for code, val, lab in leakage_options %}
+          <option value="{{ code }}" {% if form and form.leakage_sel == code %}selected{% elif not form and code == '0.001' %}selected{% endif %}>{{ lab }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label id="leakage_wrap" class="custom-wrap" style="display:none">Custom leakage fraction
         <input type="number" step="any" name="leakage_fraction"
-               value="{{ form.leakage_fraction if form and form.leakage_fraction else '0.001' }}">
+               value="{{ form.leakage_fraction if form and form.leakage_fraction else '' }}">
       </label>
-      <label>Known transmission B (transmission mode only)
+
+      <label>Known transmission B (transmission mode)
         <input type="number" step="any" name="transmission_B"
                value="{{ form.transmission_B if form and form.transmission_B else '0.01' }}">
       </label>
-      <label>Scatter distance d<sub>s</sub> (m) — combined mode
+      <label>Scatter distance d<sub>s</sub> (m) — combined
         <input type="number" step="any" name="distance_scatter_m"
                value="{{ form.distance_scatter_m if form and form.distance_scatter_m else '' }}"
                placeholder="Defaults to d">
       </label>
-      <label>Leakage distance d<sub>L</sub> (m) — combined mode
+      <label>Leakage distance d<sub>L</sub> (m) — combined
         <input type="number" step="any" name="distance_leakage_m"
                value="{{ form.distance_leakage_m if form and form.distance_leakage_m else '' }}"
                placeholder="Defaults to d">
       </label>
     </div>
-    <p class="muted small">
-      Example U: floor 1, walls ~0.25, ceiling ~0.25–0.5 (NCRP 151).
-      Example T: full 1, partial 1/4, occasional 1/16.
-    </p>
   </fieldset>
 
   <div class="form-actions">
-    <button type="submit" class="btn btn-primary">Calculate</button>
+    <button type="submit" class="btn btn-primary">Calculate barrier</button>
     <button type="button" class="btn btn-secondary" onclick="window.location.href='/shielding'">Clear</button>
     <a href="/" class="btn btn-ghost">Home</a>
   </div>
@@ -140,12 +213,12 @@
 
 {% if result %}
 <div class="card result-card">
-  <h2>Results</h2>
+  <h2>Barrier results</h2>
   <p class="muted small">{{ result.reference }}</p>
   {% if result.formula %}<p class="small"><code>{{ result.formula }}</code></p>{% endif %}
   <table class="result-table wide">
     {% if result.transmission_B is defined %}
-    <tr><th>Transmission B required</th><td class="highlight">{{ "%.4e"|format(result.transmission_B) }}</td></tr>
+    <tr><th>Transmission B</th><td class="highlight">{{ "%.4e"|format(result.transmission_B) }}</td></tr>
     {% endif %}
     {% if result.n_tvl is defined %}
     <tr><th>Number of TVL<sub>1</sub></th><td>{{ "%.2f"|format(result.n_tvl) }}</td></tr>
@@ -154,12 +227,20 @@
     <tr><th>TVL<sub>1</sub> used</th><td>{{ "%.2f"|format(result.tvl_cm) }} cm ({{ result.material }}, {{ result.beam }})</td></tr>
     {% endif %}
     <tr><th>Barrier thickness</th>
-      <td class="highlight">{{ "%.1f"|format(result.thickness_cm) }} cm
-        ({{ "%.0f"|format(result.thickness_mm) }} mm)</td></tr>
+      <td class="highlight">{{ "%.1f"|format(result.thickness_cm) }} cm ({{ "%.0f"|format(result.thickness_mm) }} mm)</td></tr>
+    {% if result.use_factor is defined %}
+    <tr><th>U used</th><td>{{ result.use_factor }}</td></tr>
+    {% endif %}
+    {% if result.occupancy is defined %}
+    <tr><th>T used</th><td>{{ result.occupancy }}</td></tr>
+    {% endif %}
+    {% if result.scatter_fraction is defined %}
+    <tr><th>a used</th><td>{{ result.scatter_fraction }}</td></tr>
+    {% endif %}
     {% if result.weekly_limit_msv is defined %}
-    <tr><th>Weekly design goal P</th>
+    <tr><th>Weekly P</th>
       <td>{{ "%.3f"|format(result.weekly_limit_msv) }} mSv/week
-        (from {{ "%.1f"|format(result.annual_limit_msv) }} mSv/year)</td></tr>
+        ({{ "%.1f"|format(result.annual_limit_msv) }} mSv/y)</td></tr>
     {% endif %}
     {% if result.rule is defined %}
     <tr><th>Combination rule</th><td>{{ result.rule }}</td></tr>
@@ -196,22 +277,45 @@
     <li>NCRP Report No. 151 (2005), <em>Structural Shielding Design and Evaluation for Megavoltage X- and Gamma-Ray Radiotherapy Facilities</em>.</li>
     <li>IAEA Safety Reports Series No. 47 (2006), <em>Radiation Protection in the Design of Radiotherapy Facilities</em>.</li>
   </ul>
-  <p class="muted small">Built-in TVLs are approximate planning values. For licensing designs, use TVLs and scatter fractions from these reports or local measurements.</p>
 </div>
 
-<style>.radio-row{display:flex;align-items:flex-start;gap:.5rem;margin-bottom:.4rem}.radio-row input{width:auto;margin-top:.25rem}</style>
+<style>
+.radio-row{display:flex;align-items:flex-start;gap:.5rem;margin-bottom:.4rem}
+.radio-row input{width:auto;margin-top:.25rem}
+</style>
 <script>
 const TVL = {{ tvl_library | tojson }};
+const GOALS = {{ design_goals | tojson }};
+
+function toggleCustom(selId, wrapId) {
+  const sel = document.getElementById(selId);
+  const wrap = document.getElementById(wrapId);
+  if (!sel || !wrap) return;
+  wrap.style.display = (sel.value === 'custom') ? '' : 'none';
+}
+function initCustoms() {
+  ['use_factor_sel','occupancy_sel','scatter_sel','field_area_sel','leakage_sel'].forEach((id, i) => {
+    const wraps = ['use_factor_wrap','occupancy_wrap','scatter_wrap','field_wrap','leakage_wrap'];
+    toggleCustom(id, wraps[i]);
+  });
+}
 function updateTvlHint() {
   const b = document.getElementById('beam').value;
   const m = document.getElementById('material').value;
   const v = (TVL[b] || {})[m];
   document.getElementById('tvl-hint').textContent = v
-    ? ('Library TVL₁ ≈ ' + v + ' cm for ' + b + ' / ' + m + ' (replace with NCRP 151 / SRS-47 values for final design)')
+    ? ('Library TVL₁ ≈ ' + v + ' cm — replace with NCRP 151 / SRS-47 values for final design')
     : '';
 }
 document.getElementById('beam').addEventListener('change', updateTvlHint);
 document.getElementById('material').addEventListener('change', updateTvlHint);
+document.getElementById('limit_preset').addEventListener('change', function () {
+  const g = GOALS[this.value];
+  if (g && g.annual_msv != null) {
+    document.getElementById('annual_limit_msv').value = g.annual_msv;
+  }
+});
 updateTvlHint();
+initCustoms();
 </script>
 {% endblock %}
