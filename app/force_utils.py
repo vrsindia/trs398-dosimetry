@@ -1,4 +1,3 @@
-{% raw %}
 """Loader: reconstruct force_utils from zlib+b64 parts and register routes."""
 from __future__ import annotations
 import base64, zlib, sys, types
@@ -178,4 +177,3 @@ def _install_extras(app, templates=None):
 
 
 register_force_utils = _load()
-{% endraw %}
