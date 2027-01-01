@@ -12,7 +12,6 @@
 
 {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
 
-{# ── Workload calculator ── #}
 <form method="post" action="/shielding/workload" class="card form-card" style="margin-bottom:1.25rem">
   <h2 style="margin:0 0 0.75rem;font-size:1.05rem">Workload calculator W (Gy/week at 1 m)</h2>
   <p class="muted small" style="margin-top:0">
@@ -52,7 +51,6 @@
   {% endif %}
 </form>
 
-{# ── Barrier calculator ── #}
 <form method="post" action="/shielding" class="card form-card" id="shield-form">
   <fieldset>
     <legend>Calculation mode</legend>
@@ -248,6 +246,38 @@
   </table>
   {% if result.notes %}<p class="notes muted small">{{ result.notes }}</p>{% endif %}
 </div>
+
+<form method="post" action="/shielding/pdf" class="card form-card" style="margin-top:1rem">
+  <h2 style="margin:0 0 0.5rem;font-size:1.05rem">Export calculation as PDF</h2>
+  <p class="muted small" style="margin-top:0">PDF is generated on download only — not stored in the database.</p>
+  <label>Notes (included on the PDF)
+    <textarea name="pdf_notes" rows="4" style="width:100%" placeholder="Room ID, barrier location, assumptions, survey points…">{{ pdf_notes or '' }}</textarea>
+  </label>
+  <input type="hidden" name="mode" value="{{ form.mode if form and form.mode else result.mode }}">
+  <input type="hidden" name="beam" value="{{ form.beam if form and form.beam else result.beam }}">
+  <input type="hidden" name="material" value="{{ form.material if form and form.material else result.material }}">
+  <input type="hidden" name="workload_gy_week" value="{{ form.workload_gy_week if form else result.workload_gy_week }}">
+  <input type="hidden" name="distance_m" value="{{ form.distance_m if form else result.distance_m }}">
+  <input type="hidden" name="use_factor_sel" value="{{ form.use_factor_sel if form else 'custom' }}">
+  <input type="hidden" name="use_factor" value="{{ form.use_factor if form else result.use_factor }}">
+  <input type="hidden" name="occupancy_sel" value="{{ form.occupancy_sel if form else 'custom' }}">
+  <input type="hidden" name="occupancy" value="{{ form.occupancy if form else result.occupancy }}">
+  <input type="hidden" name="scatter_sel" value="{{ form.scatter_sel if form else 'custom' }}">
+  <input type="hidden" name="scatter_fraction" value="{{ form.scatter_fraction if form else result.scatter_fraction }}">
+  <input type="hidden" name="leakage_sel" value="{{ form.leakage_sel if form else 'custom' }}">
+  <input type="hidden" name="leakage_fraction" value="{{ form.leakage_fraction if form else result.leakage_fraction }}">
+  <input type="hidden" name="field_area_sel" value="{{ form.field_area_sel if form else 'custom' }}">
+  <input type="hidden" name="field_area_cm2" value="{{ form.field_area_cm2 if form else result.field_area_cm2 }}">
+  <input type="hidden" name="annual_limit_msv" value="{{ form.annual_limit_msv if form else result.annual_limit_msv }}">
+  <input type="hidden" name="limit_preset" value="{{ form.limit_preset if form else 'custom' }}">
+  <input type="hidden" name="tvl_cm" value="{{ form.tvl_cm if form else result.tvl_cm }}">
+  <input type="hidden" name="transmission_B" value="{{ form.transmission_B if form else '' }}">
+  <input type="hidden" name="distance_scatter_m" value="{{ form.distance_scatter_m if form else '' }}">
+  <input type="hidden" name="distance_leakage_m" value="{{ form.distance_leakage_m if form else '' }}">
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">Download PDF</button>
+  </div>
+</form>
 {% endif %}
 
 {% if extra %}
@@ -286,7 +316,6 @@
 <script>
 const TVL = {{ tvl_library | tojson }};
 const GOALS = {{ design_goals | tojson }};
-
 function toggleCustom(selId, wrapId) {
   const sel = document.getElementById(selId);
   const wrap = document.getElementById(wrapId);
