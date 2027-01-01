@@ -96,6 +96,18 @@
       <p>Planning limits by fractionation (view).</p>
     </a>
     {% endif %}
+    {% if u and (u.has('sec_shielding') or u.has('calculate') or u.role in ['developer','admin']) %}
+    <a class="home-card card-amber" href="/shielding">
+      <h2>Shielding calculator</h2>
+      <p>Primary/secondary barrier estimates.</p>
+    </a>
+    {% endif %}
+    {% if u and (u.has('sec_tmr_pdd') or u.has('calculate') or u.role in ['developer','admin']) %}
+    <a class="home-card card-cyan" href="/tmr-pdd">
+      <h2>TMR / PDD / OF</h2>
+      <p>Table interpolation for checks.</p>
+    </a>
+    {% endif %}
   </div>
 </section>
 
