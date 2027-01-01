@@ -26,7 +26,6 @@ PERM_DEPT_EDIT = "dept_edit"
 PERM_HISTORY_VIEW = "history_view"
 PERM_ADMIN_PANEL = "admin_panel"
 
-# ---- Section access keys (one per app area) ----
 SEC_LINAC = "sec_linac"
 SEC_BRACHY = "sec_brachy"
 SEC_DAILY_QA = "sec_daily_qa"
@@ -52,6 +51,8 @@ SEC_APPROVALS = "sec_approvals"
 SEC_DEPARTMENT = "sec_department"
 SEC_USERS = "sec_users"
 SEC_AUDIT = "sec_audit"
+SEC_SHIELDING = "sec_shielding"
+SEC_TMR_PDD = "sec_tmr_pdd"
 
 SECTION_LABELS = {
     SEC_LINAC: "LINAC Output Measurement",
@@ -67,6 +68,8 @@ SECTION_LABELS = {
     SEC_MU: "MU calculator",
     SEC_UNITS: "Units converter",
     SEC_NT: "OAR constraints",
+    SEC_SHIELDING: "Shielding calculator",
+    SEC_TMR_PDD: "TMR / PDD / OF interpolator",
     SEC_MACHINES: "Machines library",
     SEC_DETECTORS: "Detectors library",
     SEC_TOLERANCES: "Tolerances library",
@@ -126,7 +129,7 @@ DEFAULT_PERMISSIONS: Dict[str, Set[str]] = {
     "intern": {
         PERM_CALCULATE, PERM_LIBRARY_VIEW, PERM_HISTORY_VIEW,
         SEC_LINAC, SEC_BRACHY, SEC_ACTIVITY, SEC_BED, SEC_DAILY_QA,
-        SEC_MECHANICAL_QA, SEC_HISTORY,
+        SEC_MECHANICAL_QA, SEC_HISTORY, SEC_SHIELDING, SEC_TMR_PDD,
     },
     "observer": {
         PERM_LIBRARY_VIEW, PERM_HISTORY_VIEW,
