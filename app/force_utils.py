@@ -1,3 +1,4 @@
+{% raw %}
 """Loader: reconstruct force_utils from zlib+b64 parts and register routes."""
 from __future__ import annotations
 import base64, zlib, sys, types
@@ -29,7 +30,6 @@ def _load():
     _orig = mod.register_force_utils
 
     def register_force_utils(app, templates=None):
-        # Sessions FIRST so every later route sees signed cookies
         try:
             from app.boot_session import install as install_session
             install_session(app, templates)
@@ -44,7 +44,6 @@ def _load():
             _orig(app, templates)
         except TypeError:
             _orig(app)
-        # Re-install login AFTER core so we override core /login
         try:
             from app.boot_session import install as install_session
             install_session(app, templates)
@@ -165,7 +164,12 @@ def _install_extras(app, templates=None):
         print("force_utils: boot_audit OK")
     except Exception as e:
         print("force_utils: boot_audit:", e)
-    # Login last again so nothing steals /login
+    try:
+        from app.boot_shielding_tmr import install as install_st
+        install_st(app, templates)
+        print("force_utils: shielding+tmr OK")
+    except Exception as e:
+        print("force_utils: shielding+tmr:", e)
     try:
         from app.boot_session import install as install_session
         install_session(app, templates)
@@ -174,3 +178,4 @@ def _install_extras(app, templates=None):
 
 
 register_force_utils = _load()
+{% endraw %}
