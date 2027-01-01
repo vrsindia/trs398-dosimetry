@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Shielding calculator — DOSE pro{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>Shielding calculator</h1>
+  <p class="muted">
+    Preliminary primary / secondary barrier estimates from workload, distance, use and occupancy factors.
+    <strong>Not a final design report</strong> — use NCRP 151 / local regulations and a qualified expert.
+  </p>
+</div>
+
+{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+
+<form method="post" action="/shielding" class="card form-card" id="shield-form">
+  <fieldset>
+    <legend>Mode</legend>
+    <div class="grid-1">
+      {% set mode = form.mode if form and form.mode else 'primary' %}
+      <label class="radio-row"><input type="radio" name="mode" value="primary" {% if mode == 'primary' %}checked{% endif %}> Primary barrier</label>
+      <label class="radio-row"><input type="radio" name="mode" value="secondary" {% if mode == 'secondary' %}checked{% endif %}> Secondary (scatter, simplified)</label>
+      <label class="radio-row"><input type="radio" name="mode" value="transmission" {% if mode == 'transmission' %}checked{% endif %}> Thickness from known transmission B</label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Beam &amp; material</legend>
+    <div class="grid-3">
+      <label>Beam / source
+        <select name="beam" id="beam">
+          {% for b in beams %}
+          <option value="{{ b }}" {% if form and form.beam == b %}selected{% endif %}>{{ b }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Material
+        <select name="material" id="material">
+          {% for m in materials %}
+          <option value="{{ m }}" {% if form and form.material == m %}selected{% endif %}>{{ m|capitalize }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>TVL override (cm)
+        <input type="number" step="any" name="tvl_cm" id="tvl_cm"
+               value="{{ form.tvl_cm if form and form.tvl_cm else '' }}"
+               placeholder="Auto from library">
+      </label>
+    </div>
+    <p class="muted small" id="tvl-hint"></p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Workload &amp; geometry</legend>
+    <div class="grid-2">
+      <label>Workload W at 1 m (Gy/week)
+        <input type="number" step="any" name="workload_gy_week"
+               value="{{ form.workload_gy_week if form and form.workload_gy_week else '250' }}">
+      </label>
+      <label>Distance to occupied area d (m)
+        <input type="number" step="any" name="distance_m"
+               value="{{ form.distance_m if form and form.distance_m else '3' }}">
+      </label>
+      <label>Use factor U
+        <input type="number" step="any" name="use_factor"
+               value="{{ form.use_factor if form and form.use_factor else '1' }}">
+      </label>
+      <label>Occupancy factor T
+        <input type="number" step="any" name="occupancy"
+               value="{{ form.occupancy if form and form.occupancy else '1' }}">
+      </label>
+      <label>Scatter fraction a (secondary only)
+        <input type="number" step="any" name="scatter_fraction"
+               value="{{ form.scatter_fraction if form and form.scatter_fraction else '0.001' }}">
+      </label>
+      <label>Known transmission B (transmission mode)
+        <input type="number" step="any" name="transmission_B"
+               value="{{ form.transmission_B if form and form.transmission_B else '0.01' }}">
+      </label>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Dose limit</legend>
+    <div class="grid-2">
+      <label>Preset
+        <select name="limit_preset">
+          <option value="controlled">Controlled area (~0.1 mSv/week)</option>
+          <option value="public">Public area (~0.02 mSv/week)</option>
+          <option value="custom">Custom</option>
+        </select>
+      </label>
+      <label>Limit P (mSv/week)
+        <input type="number" step="any" name="limit_msv_week"
+               value="{{ form.limit_msv_week if form and form.limit_msv_week else '0.1' }}">
+      </label>
+    </div>
+  </fieldset>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">Calculate</button>
+    <button type="button" class="btn btn-secondary" onclick="window.location.href='/shielding'">Clear</button>
+    <a href="/" class="btn btn-ghost">Home</a>
+  </div>
+</form>
+
+{% if result %}
+<div class="card result-card">
+  <h2>Results — {{ result.mode }}</h2>
+  <table class="result-table wide">
+    <tr><th>Transmission B required</th><td class="highlight">{{ "%.4e"|format(result.transmission_B) }}</td></tr>
+    <tr><th>Number of TVLs</th><td>{{ "%.2f"|format(result.n_tvl) }}</td></tr>
+    <tr><th>TVL used</th><td>{{ "%.2f"|format(result.tvl_cm) }} cm ({{ result.material }}, {{ result.beam }})</td></tr>
+    <tr><th>Barrier thickness</th><td class="highlight">{{ "%.1f"|format(result.thickness_cm) }} cm ({{ "%.0f"|format(result.thickness_mm) }} mm)</td></tr>
+  </table>
+  {% if result.notes %}<p class="notes muted small">{{ result.notes }}</p>{% endif %}
+</div>
+{% endif %}
+
+<style>.radio-row{display:flex;align-items:center;gap:.5rem;margin-bottom:.35rem}.radio-row input{width:auto}</style>
+<script>
+const TVL = {{ tvl_library | tojson }};
+function updateTvlHint() {
+  const b = document.getElementById('beam').value;
+  const m = document.getElementById('material').value;
+  const v = (TVL[b] || {})[m];
+  document.getElementById('tvl-hint').textContent = v
+    ? ('Library TVL ≈ ' + v + ' cm for ' + b + ' / ' + m)
+    : '';
+}
+document.getElementById('beam').addEventListener('change', updateTvlHint);
+document.getElementById('material').addEventListener('change', updateTvlHint);
+updateTvlHint();
+</script>
+{% endblock %}

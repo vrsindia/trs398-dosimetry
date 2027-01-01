@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}TMR / PDD / OF interpolator — DOSE pro{% endblock %}
+{% block content %}
+<div class="page-header">
+  <h1>TMR / PDD / OF interpolator</h1>
+  <p class="muted">
+    Paste a measured table and interpolate (or lightly extrapolate) TMR, PDD, or output factor.
+    One data pair per line: <code>x y</code> (comma or space separated).
+  </p>
+</div>
+
+{% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+
+<form method="post" action="/tmr-pdd" class="card form-card">
+  <div class="grid-3">
+    <label>Quantity
+      <select name="quantity">
+        {% set q = form.quantity if form and form.quantity else 'TMR' %}
+        {% for name in ['TMR','PDD','OF','Other'] %}
+        <option value="{{ name }}" {% if q == name %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Interpolation
+      <select name="method">
+        {% set m = form.method if form and form.method else 'linear' %}
+        <option value="linear" {% if m == 'linear' %}selected{% endif %}>Linear</option>
+        <option value="log" {% if m == 'log' %}selected{% endif %}>Log-y (positive values)</option>
+      </select>
+    </label>
+    <label>Query x (depth cm or field cm)
+      <input type="number" step="any" name="query_x" required
+             value="{{ form.query_x if form and form.query_x is not none else '10' }}">
+    </label>
+  </div>
+
+  <label style="margin-top:0.75rem">Table data
+    <textarea name="table_text" rows="12" style="width:100%;font-family:monospace"
+              placeholder="depth_cm  value">{{ form.table_text if form and form.table_text else sample_tmr }}</textarea>
+  </label>
+  <p class="muted small">
+    Samples:
+    <button type="button" class="btn btn-ghost btn-sm" onclick="loadSample('tmr')">Load TMR sample</button>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="loadSample('of')">Load OF sample</button>
+  </p>
+
+  <div class="form-actions">
+    <button type="submit" class="btn btn-primary">Interpolate</button>
+    <button type="button" class="btn btn-secondary" onclick="window.location.href='/tmr-pdd'">Clear</button>
+    <a href="/" class="btn btn-ghost">Home</a>
+  </div>
+</form>
+
+{% if result %}
+<div class="card result-card">
+  <h2>Result</h2>
+  <table class="result-table wide">
+    <tr><th>Quantity</th><td>{{ result.quantity }}</td></tr>
+    <tr><th>Query x</th><td>{{ "%.4g"|format(result.x) }}</td></tr>
+    <tr><th>Interpolated value</th><td class="highlight">{{ "%.5f"|format(result.y) }}</td></tr>
+    <tr><th>Method</th><td>{{ result.method }}{% if result.extrapolated %} · <span class="badge">extrapolated</span>{% endif %}</td></tr>
+    <tr><th>Points in table</th><td>{{ result.n_points }}</td></tr>
+  </table>
+  {% if result.points %}
+  <h3 style="font-size:0.95rem;margin-top:1rem">Table used</h3>
+  <div style="overflow-x:auto;max-height:220px">
+    <table class="data-table">
+      <thead><tr><th>x</th><th>y</th></tr></thead>
+      <tbody>
+      {% for x,y in result.points %}
+        <tr><td>{{ "%.4g"|format(x) }}</td><td>{{ "%.5f"|format(y) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<script>
+const SAMPLE_TMR = {{ sample_tmr | tojson }};
+const SAMPLE_OF = {{ sample_of | tojson }};
+function loadSample(kind) {
+  const ta = document.querySelector('textarea[name=table_text]');
+  if (!ta) return;
+  ta.value = kind === 'of' ? SAMPLE_OF : SAMPLE_TMR;
+  const q = document.querySelector('select[name=quantity]');
+  if (q) q.value = kind === 'of' ? 'OF' : 'TMR';
+}
+</script>
+{% endblock %}
