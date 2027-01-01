@@ -4,8 +4,13 @@
 <div class="page-header">
   <h1>Shielding calculator</h1>
   <p class="muted">
-    Preliminary primary / secondary barrier estimates from workload, distance, use and occupancy factors.
-    <strong>Not a final design report</strong> — use NCRP 151 / local regulations and a qualified expert.
+    Workload method aligned with
+    <strong>NCRP Report No. 151</strong>
+    (<em>Structural Shielding Design and Evaluation for Megavoltage X- and Gamma-Ray Radiotherapy Facilities</em>)
+    and
+    <strong>IAEA Safety Reports Series No. 47</strong>
+    (<em>Radiation Protection in the Design of Radiotherapy Facilities</em>).
+    For trained staff; not a substitute for a qualified expert report.
   </p>
 </div>
 
@@ -13,17 +18,24 @@
 
 <form method="post" action="/shielding" class="card form-card" id="shield-form">
   <fieldset>
-    <legend>Mode</legend>
+    <legend>Calculation mode (NCRP 151 / SRS-47)</legend>
     <div class="grid-1">
       {% set mode = form.mode if form and form.mode else 'primary' %}
-      <label class="radio-row"><input type="radio" name="mode" value="primary" {% if mode == 'primary' %}checked{% endif %}> Primary barrier</label>
-      <label class="radio-row"><input type="radio" name="mode" value="secondary" {% if mode == 'secondary' %}checked{% endif %}> Secondary (scatter, simplified)</label>
-      <label class="radio-row"><input type="radio" name="mode" value="transmission" {% if mode == 'transmission' %}checked{% endif %}> Thickness from known transmission B</label>
+      <label class="radio-row"><input type="radio" name="mode" value="primary" {% if mode == 'primary' %}checked{% endif %}>
+        Primary barrier — B<sub>pri</sub> = (P · d²) / (W · U · T)</label>
+      <label class="radio-row"><input type="radio" name="mode" value="scatter" {% if mode == 'scatter' %}checked{% endif %}>
+        Secondary — patient scatter — B<sub>s</sub> = (P · d<sub>s</sub>²)/(a · W · T) · (400/F)</label>
+      <label class="radio-row"><input type="radio" name="mode" value="leakage" {% if mode == 'leakage' %}checked{% endif %}>
+        Secondary — head leakage — B<sub>L</sub> = (P · d<sub>L</sub>²)/(W<sub>L</sub> · T), W<sub>L</sub> = 0.001·W</label>
+      <label class="radio-row"><input type="radio" name="mode" value="secondary_combined" {% if mode == 'secondary_combined' %}checked{% endif %}>
+        Secondary combined (scatter + leakage, NCRP combination rule)</label>
+      <label class="radio-row"><input type="radio" name="mode" value="transmission" {% if mode == 'transmission' %}checked{% endif %}>
+        Thickness from known transmission B (t = −log<sub>10</sub>(B) · TVL<sub>1</sub>)</label>
     </div>
   </fieldset>
 
   <fieldset>
-    <legend>Beam &amp; material</legend>
+    <legend>Beam &amp; barrier material</legend>
     <div class="grid-3">
       <label>Beam / source
         <select name="beam" id="beam">
@@ -39,13 +51,32 @@
           {% endfor %}
         </select>
       </label>
-      <label>TVL override (cm)
+      <label>TVL<sub>1</sub> override (cm)
         <input type="number" step="any" name="tvl_cm" id="tvl_cm"
                value="{{ form.tvl_cm if form and form.tvl_cm else '' }}"
-               placeholder="Auto from library">
+               placeholder="Use report / measured TVL">
       </label>
     </div>
     <p class="muted small" id="tvl-hint"></p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Design goal (dose limit P)</legend>
+    <div class="grid-2">
+      <label>Area classification
+        <select name="limit_preset">
+          {% for key, g in design_goals.items() %}
+          <option value="{{ key }}">{{ g.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Annual limit (mSv/year)
+        <input type="number" step="any" name="annual_limit_msv"
+               value="{{ form.annual_limit_msv if form and form.annual_limit_msv else '5' }}"
+               placeholder="Weekly P = annual / 50">
+      </label>
+    </div>
+    <p class="muted small">Weekly design goal P = annual limit ÷ 50 (NCRP 151 convention).</p>
   </fieldset>
 
   <fieldset>
@@ -55,11 +86,11 @@
         <input type="number" step="any" name="workload_gy_week"
                value="{{ form.workload_gy_week if form and form.workload_gy_week else '250' }}">
       </label>
-      <label>Distance to occupied area d (m)
+      <label>Distance d (m)
         <input type="number" step="any" name="distance_m"
                value="{{ form.distance_m if form and form.distance_m else '3' }}">
       </label>
-      <label>Use factor U
+      <label>Use factor U (primary)
         <input type="number" step="any" name="use_factor"
                value="{{ form.use_factor if form and form.use_factor else '1' }}">
       </label>
@@ -67,32 +98,37 @@
         <input type="number" step="any" name="occupancy"
                value="{{ form.occupancy if form and form.occupancy else '1' }}">
       </label>
-      <label>Scatter fraction a (secondary only)
+      <label>Scatter fraction a (secondary scatter)
         <input type="number" step="any" name="scatter_fraction"
                value="{{ form.scatter_fraction if form and form.scatter_fraction else '0.001' }}">
       </label>
-      <label>Known transmission B (transmission mode)
+      <label>Field area F at mid-scatter (cm²)
+        <input type="number" step="any" name="field_area_cm2"
+               value="{{ form.field_area_cm2 if form and form.field_area_cm2 else '400' }}">
+      </label>
+      <label>Leakage fraction (default 0.001 = 0.1%)
+        <input type="number" step="any" name="leakage_fraction"
+               value="{{ form.leakage_fraction if form and form.leakage_fraction else '0.001' }}">
+      </label>
+      <label>Known transmission B (transmission mode only)
         <input type="number" step="any" name="transmission_B"
                value="{{ form.transmission_B if form and form.transmission_B else '0.01' }}">
       </label>
-    </div>
-  </fieldset>
-
-  <fieldset>
-    <legend>Dose limit</legend>
-    <div class="grid-2">
-      <label>Preset
-        <select name="limit_preset">
-          <option value="controlled">Controlled area (~0.1 mSv/week)</option>
-          <option value="public">Public area (~0.02 mSv/week)</option>
-          <option value="custom">Custom</option>
-        </select>
+      <label>Scatter distance d<sub>s</sub> (m) — combined mode
+        <input type="number" step="any" name="distance_scatter_m"
+               value="{{ form.distance_scatter_m if form and form.distance_scatter_m else '' }}"
+               placeholder="Defaults to d">
       </label>
-      <label>Limit P (mSv/week)
-        <input type="number" step="any" name="limit_msv_week"
-               value="{{ form.limit_msv_week if form and form.limit_msv_week else '0.1' }}">
+      <label>Leakage distance d<sub>L</sub> (m) — combined mode
+        <input type="number" step="any" name="distance_leakage_m"
+               value="{{ form.distance_leakage_m if form and form.distance_leakage_m else '' }}"
+               placeholder="Defaults to d">
       </label>
     </div>
+    <p class="muted small">
+      Example U: floor 1, walls ~0.25, ceiling ~0.25–0.5 (NCRP 151).
+      Example T: full 1, partial 1/4, occasional 1/16.
+    </p>
   </fieldset>
 
   <div class="form-actions">
@@ -104,18 +140,66 @@
 
 {% if result %}
 <div class="card result-card">
-  <h2>Results — {{ result.mode }}</h2>
+  <h2>Results</h2>
+  <p class="muted small">{{ result.reference }}</p>
+  {% if result.formula %}<p class="small"><code>{{ result.formula }}</code></p>{% endif %}
   <table class="result-table wide">
+    {% if result.transmission_B is defined %}
     <tr><th>Transmission B required</th><td class="highlight">{{ "%.4e"|format(result.transmission_B) }}</td></tr>
-    <tr><th>Number of TVLs</th><td>{{ "%.2f"|format(result.n_tvl) }}</td></tr>
-    <tr><th>TVL used</th><td>{{ "%.2f"|format(result.tvl_cm) }} cm ({{ result.material }}, {{ result.beam }})</td></tr>
-    <tr><th>Barrier thickness</th><td class="highlight">{{ "%.1f"|format(result.thickness_cm) }} cm ({{ "%.0f"|format(result.thickness_mm) }} mm)</td></tr>
+    {% endif %}
+    {% if result.n_tvl is defined %}
+    <tr><th>Number of TVL<sub>1</sub></th><td>{{ "%.2f"|format(result.n_tvl) }}</td></tr>
+    {% endif %}
+    {% if result.tvl_cm is defined %}
+    <tr><th>TVL<sub>1</sub> used</th><td>{{ "%.2f"|format(result.tvl_cm) }} cm ({{ result.material }}, {{ result.beam }})</td></tr>
+    {% endif %}
+    <tr><th>Barrier thickness</th>
+      <td class="highlight">{{ "%.1f"|format(result.thickness_cm) }} cm
+        ({{ "%.0f"|format(result.thickness_mm) }} mm)</td></tr>
+    {% if result.weekly_limit_msv is defined %}
+    <tr><th>Weekly design goal P</th>
+      <td>{{ "%.3f"|format(result.weekly_limit_msv) }} mSv/week
+        (from {{ "%.1f"|format(result.annual_limit_msv) }} mSv/year)</td></tr>
+    {% endif %}
+    {% if result.rule is defined %}
+    <tr><th>Combination rule</th><td>{{ result.rule }}</td></tr>
+    {% endif %}
   </table>
   {% if result.notes %}<p class="notes muted small">{{ result.notes }}</p>{% endif %}
 </div>
 {% endif %}
 
-<style>.radio-row{display:flex;align-items:center;gap:.5rem;margin-bottom:.35rem}.radio-row input{width:auto}</style>
+{% if extra %}
+<div class="card result-card" style="margin-top:1rem">
+  <h2>Scatter &amp; leakage components</h2>
+  <table class="data-table">
+    <thead><tr><th>Component</th><th>B</th><th>Thickness</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Scatter</td>
+        <td>{{ "%.4e"|format(extra.scatter.transmission_B) }}</td>
+        <td>{{ "%.1f"|format(extra.scatter.thickness_cm) }} cm</td>
+      </tr>
+      <tr>
+        <td>Leakage</td>
+        <td>{{ "%.4e"|format(extra.leakage.transmission_B) }}</td>
+        <td>{{ "%.1f"|format(extra.leakage.thickness_cm) }} cm</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="card" style="margin-top:1rem">
+  <h3 style="margin-top:0;font-size:1rem">References</h3>
+  <ul class="muted small">
+    <li>NCRP Report No. 151 (2005), <em>Structural Shielding Design and Evaluation for Megavoltage X- and Gamma-Ray Radiotherapy Facilities</em>.</li>
+    <li>IAEA Safety Reports Series No. 47 (2006), <em>Radiation Protection in the Design of Radiotherapy Facilities</em>.</li>
+  </ul>
+  <p class="muted small">Built-in TVLs are approximate planning values. For licensing designs, use TVLs and scatter fractions from these reports or local measurements.</p>
+</div>
+
+<style>.radio-row{display:flex;align-items:flex-start;gap:.5rem;margin-bottom:.4rem}.radio-row input{width:auto;margin-top:.25rem}</style>
 <script>
 const TVL = {{ tvl_library | tojson }};
 function updateTvlHint() {
@@ -123,7 +207,7 @@ function updateTvlHint() {
   const m = document.getElementById('material').value;
   const v = (TVL[b] || {})[m];
   document.getElementById('tvl-hint').textContent = v
-    ? ('Library TVL ≈ ' + v + ' cm for ' + b + ' / ' + m)
+    ? ('Library TVL₁ ≈ ' + v + ' cm for ' + b + ' / ' + m + ' (replace with NCRP 151 / SRS-47 values for final design)')
     : '';
 }
 document.getElementById('beam').addEventListener('change', updateTvlHint);

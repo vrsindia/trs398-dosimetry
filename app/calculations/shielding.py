@@ -1,94 +1,63 @@
 """Radiotherapy facility shielding estimates following the workload method of
 NCRP Report No. 151 and IAEA Safety Reports Series No. 47.
 
-Formulas implemented (primary / leakage / scatter barrier transmission):
-
+Formulas:
   Primary:   B_pri = (P · d_pri²) / (W · U · T)
-  Leakage:   B_L   = (P · d_L²) / (W_L · T)     with W_L = 0.001 · W  (0.1% leakage)
+  Leakage:   B_L   = (P · d_L²) / (W_L · T)     with W_L = 0.001 · W
   Scatter:   B_s   = (P · d_s²) / (a · W · T) · (400 / F)
 
-Thickness from transmission uses tenth-value layers (TVL):
-  n = −log10(B);   t = n · TVL₁  (first TVL; equilibrium TVL optional).
+Thickness: n = −log10(B);  t = n · TVL₁
 
-Design goals (weekly P = annual / 50 weeks):
-  Controlled area:   5 mSv/year  → 0.1 mSv/week
-  Uncontrolled area: 1 mSv/year  → 0.02 mSv/week
+Design goals (P_week = annual / 50):
+  Controlled:   5 mSv/year  → 0.1 mSv/week
+  Uncontrolled: 1 mSv/year  → 0.02 mSv/week
 
-This module is a calculation aid for trained staff. Final designs must be signed
-off by a qualified expert using the full recommendations of NCRP 151 and
-IAEA SRS No. 47 (and national regulations). Approximate TVL values are provided
-for planning estimates only.
+Aid for trained staff only. Final designs require a qualified expert and the
+full text of NCRP 151 and IAEA SRS No. 47 (and national regulations).
 """
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
-# Approximate primary broad-beam TVL₁ (cm) for common barriers — planning estimates.
-# Users should replace with values from NCRP 151 / manufacturer / measurement.
 TVL1_CM: Dict[str, Dict[str, float]] = {
-    "Co-60": {
-        "concrete": 20.6, "lead": 4.0, "steel": 6.9, "earth": 28.0,
-    },
-    "4 MV": {
-        "concrete": 22.0, "lead": 5.4, "steel": 8.5, "earth": 30.0,
-    },
-    "6 MV": {
-        "concrete": 22.5, "lead": 5.6, "steel": 9.0, "earth": 31.0,
-    },
-    "10 MV": {
-        "concrete": 25.5, "lead": 5.7, "steel": 9.5, "earth": 34.0,
-    },
-    "15 MV": {
-        "concrete": 27.5, "lead": 5.7, "steel": 9.9, "earth": 36.0,
-    },
-    "18 MV": {
-        "concrete": 28.5, "lead": 5.7, "steel": 10.0, "earth": 37.0,
-    },
-    "Ir-192": {
-        "concrete": 14.7, "lead": 1.3, "steel": 3.8, "earth": 21.0,
-    },
-    "Cs-137": {
-        "concrete": 16.3, "lead": 2.1, "steel": 5.0, "earth": 23.0,
-    },
+    "Co-60": {"concrete": 20.6, "lead": 4.0, "steel": 6.9, "earth": 28.0},
+    "4 MV": {"concrete": 22.0, "lead": 5.4, "steel": 8.5, "earth": 30.0},
+    "6 MV": {"concrete": 22.5, "lead": 5.6, "steel": 9.0, "earth": 31.0},
+    "10 MV": {"concrete": 25.5, "lead": 5.7, "steel": 9.5, "earth": 34.0},
+    "15 MV": {"concrete": 27.5, "lead": 5.7, "steel": 9.9, "earth": 36.0},
+    "18 MV": {"concrete": 28.5, "lead": 5.7, "steel": 10.0, "earth": 37.0},
+    "Ir-192": {"concrete": 14.7, "lead": 1.3, "steel": 3.8, "earth": 21.0},
+    "Cs-137": {"concrete": 16.3, "lead": 2.1, "steel": 5.0, "earth": 23.0},
 }
 
-# Typical first HVL (cm) for optional “add one HVL” when B_s ≈ B_L (NCRP practice)
 HVL_CM: Dict[str, Dict[str, float]] = {
-    k: {m: max(v / 3.32, 0.1) for m, v in mats.items()}  # TVL ≈ 3.32 HVL for exponential
+    k: {m: max(v / 3.32, 0.1) for m, v in mats.items()}
     for k, mats in TVL1_CM.items()
 }
 
 BEAMS = list(TVL1_CM.keys())
 MATERIALS = ["concrete", "lead", "steel", "earth"]
 
-# NCRP 151 / IAEA SRS-47 style design goals (mSv/year)
 DESIGN_GOALS = {
-    "controlled": {"annual_msv": 5.0, "label": "Controlled (5 mSv/y)"},
+    "controlled": {"annual_msv": 5.0, "label": "Controlled area (5 mSv/y) — NCRP 151 / SRS-47"},
     "uncontrolled": {"annual_msv": 1.0, "label": "Uncontrolled / public (1 mSv/y)"},
     "custom": {"annual_msv": None, "label": "Custom annual limit"},
 }
 
-# Example occupancy factors T (NCRP 151 Table 3.1 style — illustrative)
 OCCUPANCY_EXAMPLES = {
     "full": 1.0,
-    "partial": 1.0 / 4.0,
-    "occasional": 1.0 / 16.0,
+    "partial": 0.25,
+    "occasional": 0.0625,
 }
 
-# Example use factors U for primary barriers
-USE_FACTOR_EXAMPLES = {
-    "floor": 1.0,
-    "ceiling": 0.25–0.5 if False else 0.25,  # noqa — fixed below
-    "walls": 0.25,
-}
 USE_FACTOR_EXAMPLES = {
     "floor": 1.0,
     "ceiling": 0.25,
     "walls": 0.25,
 }
 
-WEEKS_PER_YEAR = 50.0  # conventional conversion annual → weekly design goal
+WEEKS_PER_YEAR = 50.0
 
 
 def weekly_limit_msv(annual_msv: float) -> float:
@@ -115,7 +84,7 @@ def transmission_to_thickness(
     beam: str = "6 MV",
     material: str = "concrete",
     tvl_cm: Optional[float] = None,
-) -> Dict[str, float]:
+) -> Dict[str, Any]:
     B = max(min(float(B), 1.0), 1e-15)
     tvl = _tvl(beam, material, tvl_cm)
     n = -math.log10(B)
@@ -142,18 +111,12 @@ def primary_barrier(
     material: str = "concrete",
     tvl_cm: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """NCRP 151 / IAEA SRS-47 primary barrier transmission and thickness.
-
-    B_pri = (P · d²) / (W · U · T)
-    P in Gy/week with 1 mSv treated as 0.001 Gy for photons (conservative planning).
-    W = weekly workload at 1 m (Gy/week).
-    """
     W = max(float(workload_gy_week), 0.0)
     d = max(float(distance_m), 0.01)
     U = max(float(use_factor), 0.0)
     T = max(float(occupancy), 0.0)
     P_msv_w = weekly_limit_msv(annual_limit_msv)
-    P_gy_w = P_msv_w * 0.001  # 1 mSv ≈ 1 mGy for x/γ planning
+    P_gy_w = P_msv_w * 0.001
 
     denom = W * U * T
     if denom <= 0:
@@ -165,7 +128,7 @@ def primary_barrier(
     th = transmission_to_thickness(B, beam=beam, material=material, tvl_cm=tvl_cm)
     return {
         "mode": "primary",
-        "reference": "NCRP 151 §4 / IAEA SRS No. 47 (workload method)",
+        "reference": "NCRP Report No. 151; IAEA Safety Reports Series No. 47",
         "formula": "B_pri = (P · d²) / (W · U · T)",
         "workload_gy_week": W,
         "distance_m": d,
@@ -176,8 +139,8 @@ def primary_barrier(
         "weekly_limit_gy": P_gy_w,
         **th,
         "notes": (
-            "Primary barrier per NCRP Report No. 151 and IAEA Safety Reports Series No. 47. "
-            "Replace library TVLs with values from the reports / local data for final design."
+            "Primary barrier workload method (NCRP 151 / IAEA SRS No. 47). "
+            "Use tabulated TVLs from those reports or measured data for final design."
         ),
     }
 
@@ -193,11 +156,6 @@ def leakage_barrier(
     material: str = "concrete",
     tvl_cm: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Leakage secondary barrier. NCRP 151 assumes head leakage ≤ 0.1% of primary.
-
-    W_L = leakage_fraction · W
-    B_L = (P · d_L²) / (W_L · T)
-    """
     W = max(float(workload_gy_week), 0.0)
     d = max(float(distance_m), 0.01)
     T = max(float(occupancy), 0.0)
@@ -211,7 +169,7 @@ def leakage_barrier(
     th = transmission_to_thickness(B, beam=beam, material=material, tvl_cm=tvl_cm)
     return {
         "mode": "leakage",
-        "reference": "NCRP 151 secondary (leakage) / IAEA SRS No. 47",
+        "reference": "NCRP Report No. 151 (leakage secondary); IAEA SRS No. 47",
         "formula": "B_L = (P · d_L²) / (W_L · T),  W_L = 0.001 · W",
         "workload_gy_week": W,
         "workload_leakage_gy_week": W_L,
@@ -222,8 +180,8 @@ def leakage_barrier(
         "weekly_limit_msv": P_msv_w,
         **th,
         "notes": (
-            "Linac head leakage taken as 0.1% of primary workload unless overridden. "
-            "IAEA SRS No. 47 and NCRP 151 require leakage and scatter to be considered together."
+            "Default leakage fraction 0.1% of primary (typical linac specification in NCRP 151). "
+            "Combine with scatter using the secondary combination rule."
         ),
     }
 
@@ -240,11 +198,6 @@ def scatter_barrier(
     material: str = "concrete",
     tvl_cm: Optional[float] = None,
 ) -> Dict[str, Any]:
-    """Patient-scatter secondary barrier (NCRP 151 form).
-
-    B_s = (P · d_s²) / (a · W · T) · (400 / F)
-    a = scatter fraction at 1 m; F = field area at mid-scatter (cm²).
-    """
     W = max(float(workload_gy_week), 0.0)
     d = max(float(distance_m), 0.01)
     T = max(float(occupancy), 0.0)
@@ -263,7 +216,7 @@ def scatter_barrier(
     th = transmission_to_thickness(B, beam=beam, material=material, tvl_cm=tvl_cm)
     return {
         "mode": "scatter",
-        "reference": "NCRP 151 scatter barrier / IAEA SRS No. 47",
+        "reference": "NCRP Report No. 151 (patient scatter); IAEA SRS No. 47",
         "formula": "B_s = (P · d_s²)/(a · W · T) · (400/F)",
         "workload_gy_week": W,
         "distance_m": d,
@@ -274,8 +227,8 @@ def scatter_barrier(
         "weekly_limit_msv": P_msv_w,
         **th,
         "notes": (
-            "Scatter fraction a depends on beam energy and angle (see NCRP 151 tables). "
-            "Default a=0.001 is only a placeholder — replace with tabulated a for the geometry."
+            "Scatter fraction a is energy- and angle-dependent (NCRP 151 tables). "
+            "Replace the default a with the value for your geometry."
         ),
     }
 
@@ -287,22 +240,19 @@ def combine_secondary(
     beam: str = "6 MV",
     material: str = "concrete",
 ) -> Dict[str, Any]:
-    """NCRP guidance: if thicknesses are similar, use the larger and add one HVL;
-otherwise use the larger thickness.
-    """
     ts = float(scatter.get("thickness_cm") or 0)
     tl = float(leakage.get("thickness_cm") or 0)
     hvl = _hvl(beam, material)
     ratio = min(ts, tl) / max(max(ts, tl), 1e-9)
-    if ratio >= 0.7:  # similar
+    if ratio >= 0.7:
         t = max(ts, tl) + hvl
-        rule = "larger + 1 HVL (scatter and leakage barriers similar)"
+        rule = "Larger thickness + 1 HVL (scatter and leakage barriers similar — NCRP 151)"
     else:
         t = max(ts, tl)
-        rule = "larger of scatter and leakage thicknesses"
+        rule = "Larger of scatter and leakage thicknesses (NCRP 151)"
     return {
         "mode": "secondary_combined",
-        "reference": "NCRP 151 secondary barrier combination rule",
+        "reference": "NCRP Report No. 151 secondary barrier combination",
         "scatter_thickness_cm": ts,
         "leakage_thickness_cm": tl,
         "hvl_cm": hvl,
@@ -311,8 +261,22 @@ otherwise use the larger thickness.
         "rule": rule,
         "beam": beam,
         "material": material,
+        "transmission_B": min(
+            float(scatter.get("transmission_B") or 1),
+            float(leakage.get("transmission_B") or 1),
+        ),
+        "n_tvl": -math.log10(
+            max(
+                min(
+                    float(scatter.get("transmission_B") or 1),
+                    float(leakage.get("transmission_B") or 1),
+                ),
+                1e-15,
+            )
+        ),
+        "tvl_cm": _tvl(beam, material),
         "notes": (
-            "Combination rule from NCRP 151: when required scatter and leakage barriers "
-            "are comparable, add one HVL to the larger; otherwise take the larger alone."
+            "NCRP 151: if required scatter and leakage barriers are comparable, "
+            "add one HVL to the larger; otherwise use the larger alone."
         ),
     }
